@@ -20,7 +20,9 @@ class RssParser {
                 XmlPullParser.DOCDECL -> error("Document declarations are not supported")
                 XmlPullParser.START_TAG -> {
                     val name = parser.name.lowercase()
-                    if (name == "item" || name == "entry") {
+                    if (fields != null && isImageTag(parser, name)) {
+                        if (fields["image"] == null) imageUrl(parser.getAttributeValue(null, "url")).ifEmpty { null }?.let { fields["image"] = it }
+                    } else if (name == "item" || name == "entry") {
                         fields = mutableMapOf()
                         entryDepth = parser.depth
                     } else if (fields != null && parser.depth == entryDepth + 1) {
@@ -50,7 +52,9 @@ class RssParser {
                         if (title.isNotBlank() && isWebUrl(link)) {
                             articles += Article(title,
                                 plainText(fields["description"] ?: fields["summary"] ?: fields["content"].orEmpty()),
-                                link, feed.category, feed.source, fields["pubdate"] ?: fields["published"].orEmpty())
+                                link, feed.category, feed.source, fields["pubdate"] ?: fields["published"].orEmpty(),
+                                fields["image"] ?: listOf("description", "encoded", "content", "summary")
+                                    .map { firstImage(fields[it]) }.firstOrNull { it.isNotEmpty() }.orEmpty())
                         }
                         fields = null
                         entryDepth = -1
@@ -62,6 +66,23 @@ class RssParser {
         return articles.distinctBy { it.url }.take(80)
     }
 }
+
+private const val MEDIA_RSS = "http://search.yahoo.com/mrss/"
+
+/** media:content / media:thumbnail (any depth, e.g. inside media:group) and image enclosures. */
+private fun isImageTag(parser: XmlPullParser, name: String): Boolean {
+    val type = parser.getAttributeValue(null, "type").orEmpty()
+    return when {
+        parser.namespace == MEDIA_RSS && name == "thumbnail" -> true
+        parser.namespace == MEDIA_RSS && name == "content" ->
+            type.startsWith("image/") || parser.getAttributeValue(null, "medium") == "image" || type.isEmpty()
+        name == "enclosure" -> type.startsWith("image/")
+        else -> false
+    }
+}
+
+private fun firstImage(html: String?): String =
+    imageUrl(html?.let { Regex("""<img[^>]+src\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE).find(it)?.groupValues?.get(1) })
 
 private fun plainText(value: String): String = value.replace(Regex("<[^>]*>"), " ")
     .replace("&amp;", "&").replace("&quot;", "\"").replace("&#39;", "'")

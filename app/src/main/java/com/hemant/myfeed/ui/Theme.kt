@@ -13,36 +13,64 @@ import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontVariation
+import com.hemant.myfeed.R
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
+// Newsprint palette: paper, ink, sepia rules and a crimson stamp colour; the night edition inverts paper and ink.
 private val LightColors = lightColorScheme(
-    primary = Color(0xFF335C42), onPrimary = Color.White,
-    primaryContainer = Color(0xFFE0EAD9), onPrimaryContainer = Color(0xFF163523),
-    background = Color(0xFFF7F5F0), onBackground = Color(0xFF20271F),
-    surface = Color(0xFFFFFDF8), onSurface = Color(0xFF20271F),
-    surfaceVariant = Color(0xFFECEEE5), onSurfaceVariant = Color(0xFF5D665A),
-    outlineVariant = Color(0xFFD8DDCF), secondary = Color(0xFF335C42),
-    secondaryContainer = Color(0xFFE0EAD9), onSecondaryContainer = Color(0xFF163523),
-    surfaceContainer = Color(0xFFF0F1E9), surfaceContainerHigh = Color(0xFFECEEE5),
+    primary = Color(0xFF8B2626), onPrimary = Color(0xFFF4EFE6),
+    primaryContainer = Color(0xFFEBD9D0), onPrimaryContainer = Color(0xFF5A1414),
+    background = Color(0xFFF4EFE6), onBackground = Color(0xFF1A1918),
+    surface = Color(0xFFF4EFE6), onSurface = Color(0xFF1A1918),
+    surfaceVariant = Color(0xFFEAE2D3), onSurfaceVariant = Color(0xFF5C5346),
+    outline = Color(0xFF5C5346), outlineVariant = Color(0xFFC9BEAA),
+    secondary = Color(0xFF5C5346), onSecondary = Color(0xFFF4EFE6),
+    secondaryContainer = Color(0xFFE3D9C6), onSecondaryContainer = Color(0xFF1A1918),
+    surfaceContainer = Color(0xFFEFE8DB), surfaceContainerHigh = Color(0xFFEAE2D3),
+    surfaceContainerHighest = Color(0xFFE3D9C6), surfaceContainerLow = Color(0xFFF1EBE0),
 )
 private val DarkColors = darkColorScheme(
-    primary = Color(0xFFB3D3A7), onPrimary = Color(0xFF20371E),
-    primaryContainer = Color(0xFF324B30), onPrimaryContainer = Color(0xFFD6EDCB),
-    background = Color(0xFF141B17), onBackground = Color(0xFFE5E9DD),
-    surface = Color(0xFF1E2821), onSurface = Color(0xFFE5E9DD),
-    surfaceVariant = Color(0xFF303B31), onSurfaceVariant = Color(0xFFBCC7B8),
-    outlineVariant = Color(0xFF455144), secondary = Color(0xFFB3D3A7),
-    secondaryContainer = Color(0xFF324B30), onSecondaryContainer = Color(0xFFD6EDCB),
-    surfaceContainer = Color(0xFF253128), surfaceContainerHigh = Color(0xFF303B31),
+    primary = Color(0xFFE07A70), onPrimary = Color(0xFF2A0D0B),
+    primaryContainer = Color(0xFF5A1C18), onPrimaryContainer = Color(0xFFF6D6D0),
+    background = Color(0xFF1C1A17), onBackground = Color(0xFFEDE6D8),
+    surface = Color(0xFF1C1A17), onSurface = Color(0xFFEDE6D8),
+    surfaceVariant = Color(0xFF2A2621), onSurfaceVariant = Color(0xFFB3A690),
+    outline = Color(0xFFB3A690), outlineVariant = Color(0xFF4A4339),
+    secondary = Color(0xFFB3A690), onSecondary = Color(0xFF1C1A17),
+    secondaryContainer = Color(0xFF3A342C), onSecondaryContainer = Color(0xFFEDE6D8),
+    surfaceContainer = Color(0xFF24211D), surfaceContainerHigh = Color(0xFF2A2621),
+    surfaceContainerHighest = Color(0xFF332E27), surfaceContainerLow = Color(0xFF201E1A),
 )
+
+private fun weight(res: Int, weight: Int, style: FontStyle = FontStyle.Normal) =
+    Font(res, FontWeight(weight), style, variationSettings = FontVariation.Settings(FontVariation.weight(weight)))
+
+val MastheadFont = FontFamily(Font(R.font.masthead_blackletter))
+val HeadlineFont = FontFamily(weight(R.font.headline_oswald, 400), weight(R.font.headline_oswald, 500),
+    weight(R.font.headline_oswald, 600), weight(R.font.headline_oswald, 700))
+val BodyFont = FontFamily(weight(R.font.body_baskerville, 400), weight(R.font.body_baskerville, 700),
+    weight(R.font.body_baskerville_italic, 400, FontStyle.Italic))
+
 private val EditorialTypography = Typography(
-    headlineLarge = TextStyle(fontFamily = FontFamily.Serif, fontSize = 36.sp, lineHeight = 41.sp, fontWeight = FontWeight.Bold),
-    headlineMedium = TextStyle(fontFamily = FontFamily.Serif, fontSize = 29.sp, lineHeight = 35.sp, fontWeight = FontWeight.Bold),
-    titleLarge = TextStyle(fontFamily = FontFamily.Serif, fontSize = 23.sp, lineHeight = 29.sp, fontWeight = FontWeight.Bold),
-    bodyLarge = TextStyle(fontSize = 17.sp, lineHeight = 27.sp),
-    labelSmall = TextStyle(fontSize = 11.sp, lineHeight = 16.sp, letterSpacing = 1.5.sp, fontWeight = FontWeight.Bold),
+    displayLarge = TextStyle(fontFamily = MastheadFont, fontSize = 42.sp, lineHeight = 48.sp),
+    displayMedium = TextStyle(fontFamily = MastheadFont, fontSize = 32.sp, lineHeight = 38.sp),
+    headlineLarge = TextStyle(fontFamily = HeadlineFont, fontWeight = FontWeight.SemiBold, fontSize = 32.sp, lineHeight = 36.sp),
+    headlineMedium = TextStyle(fontFamily = HeadlineFont, fontWeight = FontWeight.SemiBold, fontSize = 26.sp, lineHeight = 30.sp),
+    headlineSmall = TextStyle(fontFamily = HeadlineFont, fontWeight = FontWeight.SemiBold, fontSize = 22.sp, lineHeight = 26.sp),
+    titleLarge = TextStyle(fontFamily = HeadlineFont, fontWeight = FontWeight.Medium, fontSize = 20.sp, lineHeight = 24.sp),
+    titleMedium = TextStyle(fontFamily = HeadlineFont, fontWeight = FontWeight.Medium, fontSize = 16.sp, lineHeight = 20.sp),
+    titleSmall = TextStyle(fontFamily = HeadlineFont, fontWeight = FontWeight.Medium, fontSize = 14.sp, lineHeight = 18.sp),
+    bodyLarge = TextStyle(fontFamily = BodyFont, fontSize = 16.sp, lineHeight = 26.sp),
+    bodyMedium = TextStyle(fontFamily = BodyFont, fontSize = 14.sp, lineHeight = 21.sp),
+    bodySmall = TextStyle(fontFamily = BodyFont, fontSize = 12.sp, lineHeight = 18.sp),
+    labelLarge = TextStyle(fontFamily = HeadlineFont, fontWeight = FontWeight.Medium, fontSize = 14.sp, lineHeight = 18.sp, letterSpacing = 1.sp),
+    labelMedium = TextStyle(fontFamily = HeadlineFont, fontWeight = FontWeight.Medium, fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 1.sp),
+    labelSmall = TextStyle(fontFamily = HeadlineFont, fontWeight = FontWeight.Medium, fontSize = 11.sp, lineHeight = 14.sp, letterSpacing = 1.5.sp),
 )
 
 @Composable

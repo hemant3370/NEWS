@@ -32,6 +32,19 @@ class RssParserTest {
         assertEquals("Nested content", result.summary)
     }
 
+    @Test fun readsImagesFromMediaEnclosureOrHtml() {
+        val xml = """<rss xmlns:media="http://search.yahoo.com/mrss/"><channel>
+            <item><title>Media</title><link>https://example.com/1</link><media:thumbnail url="http://img.example.com/1.jpg"/></item>
+            <item><title>Group</title><link>https://example.com/2</link><media:group><media:content url="https://img.example.com/2.jpg" medium="image"/></media:group></item>
+            <item><title>Enclosure</title><link>https://example.com/3</link><enclosure url="https://img.example.com/3.jpg" type="image/jpeg"/></item>
+            <item><title>Html</title><link>https://example.com/4</link><description><![CDATA[<p>Hi</p><img src="https://img.example.com/4.jpg?a=1&amp;b=2">]]></description></item>
+            <item><title>Video</title><link>https://example.com/5</link><enclosure url="https://example.com/5.mp4" type="video/mp4"/></item>
+            <item><title>Unsafe</title><link>https://example.com/6</link><media:thumbnail url="javascript:alert(1)"/></item>
+        </channel></rss>"""
+        assertEquals(listOf("https://img.example.com/1.jpg", "https://img.example.com/2.jpg", "https://img.example.com/3.jpg",
+            "https://img.example.com/4.jpg?a=1&b=2", "", ""), parser.parse(xml.reader(), feed).map { it.image })
+    }
+
     @Test fun declarationsAreRejected() {
         val xml = """<!DOCTYPE rss [<!ENTITY test SYSTEM "file:///etc/passwd">]><rss><channel/></rss>"""
         assertThrows(Exception::class.java) { parser.parse(xml.reader(), feed) }

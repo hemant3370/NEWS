@@ -1,0 +1,40 @@
+{
+  "Comics" : {
+    "Buttersafe" : "http://feeds.feedburner.com/Buttersafe?format=xml",
+    "Oglaf" : "http://oglaf.com/feeds/rss/",
+    "SMBC" : "http://www.smbc-comics.com/rss.php",
+    "What If" : "https://what-if.xkcd.com/feed.atom",
+    "XKCD" : "https://xkcd.com/atom.xml"
+  },
+  "Entertainment" : {
+    "BBC" : "http://feeds.bbci.co.uk/news/entertainment_and_arts/rss.xml",
+    "Hindu" : "http://www.thehindu.com/entertainment/?service=rss",
+    "W Post" : "http://feeds.washingtonpost.com/rss/entertainment"
+  },
+  "Health" : {
+    "BBC" : "http://feeds.bbci.co.uk/news/health/rss.xml",
+    "Hindu" : "http://www.thehindu.com/sci-tech/health/?service=rss",
+    "W Post" : "http://feeds.washingtonpost.com/rss/rss_to-your-health"
+  },
+  "Politics" : {
+    "BBC" : "http://feeds.bbci.co.uk/news/politics/rss.xml",
+    "RC Politics" : "http://www.realclearpolitics.com/index.xml",
+    "RCP" : "http://feeds.feedburner.com/realclearpolitics/qlMj",
+    "W Post" : "http://feeds.washingtonpost.com/rss/politics"
+  },
+  "Science" : {
+    "BBC" : "http://feeds.bbci.co.uk/news/science_and_environment/rss.xml",
+    "Hindu" : "http://www.thehindu.com/sci-tech/?service=rss",
+    "W Post" : "http://feeds.washingtonpost.com/rss/rss_speaking-of-science"
+  },
+  "Sports" : {
+    "Hindu" : "http://www.thehindu.com/sport/?service=rss",
+    "W Post" : "http://feeds.washingtonpost.com/rss/sports"
+  },
+  "World" : {
+    "BBC" : "http://feeds.bbci.co.uk/news/world/rss.xml",
+    "Hindu" : "http://www.thehindu.com/news/international/world/?service=rss",
+    "W Post" : "http://feeds.washingtonpost.com/rss/world"
+  }
+}
+

@@ -1,0 +1,112 @@
+{
+  "Business" : {
+    "BBC" : "https://feeds.bbci.co.uk/news/business/rss.xml",
+    "NYT" : "https://rss.nytimes.com/services/xml/rss/nyt/Business.xml",
+    "TOI" : "https://timesofindia.indiatimes.com/rssfeeds/1898055.cms"
+  },
+  "Cities" : {
+    "Ahmedabad" : "https://timesofindia.indiatimes.com/rssfeeds/-2128821153.cms",
+    "Allahabad" : "https://timesofindia.indiatimes.com/rssfeeds/3947060.cms",
+    "Bangalore" : "https://timesofindia.indiatimes.com/rssfeeds/-2128833038.cms",
+    "Bhubaneswar" : "https://timesofindia.indiatimes.com/rssfeeds/4118235.cms",
+    "Chandigarh" : "https://timesofindia.indiatimes.com/rssfeeds/-2128816762.cms",
+    "Chennai" : "https://timesofindia.indiatimes.com/rssfeeds/2950623.cms",
+    "Coimbatore" : "https://timesofindia.indiatimes.com/rssfeeds/7503091.cms",
+    "Delhi" : "https://timesofindia.indiatimes.com/rssfeeds/-2128839596.cms",
+    "Goa" : "https://timesofindia.indiatimes.com/rssfeeds/3012535.cms",
+    "Gurgaon" : "https://timesofindia.indiatimes.com/rssfeeds/6547154.cms",
+    "Guwahati" : "https://timesofindia.indiatimes.com/rssfeeds/4118215.cms",
+    "Hubli" : "https://timesofindia.indiatimes.com/rssfeeds/3942695.cms",
+    "Hyderabad" : "https://timesofindia.indiatimes.com/rssfeeds/-2128816011.cms",
+    "Jaipur" : "https://timesofindia.indiatimes.com/rssfeeds/3012544.cms",
+    "Kanpur" : "https://timesofindia.indiatimes.com/rssfeeds/3947067.cms",
+    "Kolkata" : "https://timesofindia.indiatimes.com/rssfeeds/-2128830821.cms",
+    "Lucknow" : "https://timesofindia.indiatimes.com/rssfeeds/-2128819658.cms",
+    "Ludhiana" : "https://timesofindia.indiatimes.com/rssfeeds/3947051.cms",
+    "Mangalore" : "https://timesofindia.indiatimes.com/rssfeeds/3942690.cms",
+    "Mumbai" : "https://timesofindia.indiatimes.com/rssfeeds/-2128838597.cms",
+    "Mysore" : "https://timesofindia.indiatimes.com/rssfeeds/3942693.cms",
+    "Nagpur" : "https://timesofindia.indiatimes.com/rssfeeds/442002.cms",
+    "Noida" : "https://timesofindia.indiatimes.com/rssfeeds/8021716.cms",
+    "Patna" : "https://timesofindia.indiatimes.com/rssfeeds/-2128817995.cms",
+    "Pune" : "https://timesofindia.indiatimes.com/rssfeeds/-2128821991.cms",
+    "Rajkot" : "https://timesofindia.indiatimes.com/rssfeeds/3942663.cms",
+    "Ranchi" : "https://timesofindia.indiatimes.com/rssfeeds/4118245.cms",
+    "Surat" : "https://timesofindia.indiatimes.com/rssfeeds/3942660.cms",
+    "Thane" : "https://timesofindia.indiatimes.com/rssfeeds/3831863.cms",
+    "Thiruvananthapuram" : "https://timesofindia.indiatimes.com/rssfeeds/878156304.cms",
+    "Vadodara" : "https://timesofindia.indiatimes.com/rssfeeds/3942666.cms",
+    "Varanasi" : "https://timesofindia.indiatimes.com/rssfeeds/3947071.cms"
+  },
+  "Comics" : {
+    "Buttersafe" : "http://feeds.feedburner.com/Buttersafe?format=xml",
+    "Oglaf" : "http://oglaf.com/feeds/rss/",
+    "SMBC" : "http://www.smbc-comics.com/rss.php",
+    "What If" : "https://what-if.xkcd.com/feed.atom",
+    "XKCD" : "https://xkcd.com/atom.xml"
+  },
+  "Entertainment" : {
+    "BBC" : "http://feeds.bbci.co.uk/news/entertainment_and_arts/rss.xml",
+    "Hindu" : "http://www.thehindu.com/entertainment/?service=rss",
+    "NYT Arts" : "https://rss.nytimes.com/services/xml/rss/nyt/Arts.xml",
+    "TOI" : "https://timesofindia.indiatimes.com/rssfeeds/1081479906.cms",
+    "W Post" : "http://feeds.washingtonpost.com/rss/entertainment"
+  },
+  "Health" : {
+    "BBC" : "http://feeds.bbci.co.uk/news/health/rss.xml",
+    "Hindu" : "http://www.thehindu.com/sci-tech/health/?service=rss",
+    "NYT" : "https://rss.nytimes.com/services/xml/rss/nyt/Health.xml",
+    "W Post" : "http://feeds.washingtonpost.com/rss/rss_to-your-health"
+  },
+  "India" : {
+    "Hindu" : "https://www.thehindu.com/news/national/?service=rss",
+    "Hindustan Times" : "https://www.hindustantimes.com/feeds/rss/latest/rssfeed.xml",
+    "India Today" : "https://www.indiatoday.in/rss/1206578",
+    "NDTV" : "https://feeds.feedburner.com/NDTV-LatestNews",
+    "News18" : "https://www.news18.com/commonfeeds/v1/eng/rss/text.xml",
+    "Scroll" : "https://feeds.feedburner.com/ScrollinArticles.rss",
+    "TOI India" : "https://timesofindia.indiatimes.com/rssfeeds/-2128936835.cms",
+    "The Quint" : "https://prod-qt-images.s3.amazonaws.com/production/thequint/feed.xml",
+    "Times of India" : "https://timesofindia.indiatimes.com/rssfeedstopstories.cms"
+  },
+  "Politics" : {
+    "BBC" : "http://feeds.bbci.co.uk/news/politics/rss.xml",
+    "NYT" : "https://rss.nytimes.com/services/xml/rss/nyt/Politics.xml",
+    "RC Politics" : "http://www.realclearpolitics.com/index.xml",
+    "RCP" : "http://feeds.feedburner.com/realclearpolitics/qlMj",
+    "W Post" : "http://feeds.washingtonpost.com/rss/politics"
+  },
+  "Science" : {
+    "BBC" : "http://feeds.bbci.co.uk/news/science_and_environment/rss.xml",
+    "Hindu" : "http://www.thehindu.com/sci-tech/?service=rss",
+    "NYT" : "https://rss.nytimes.com/services/xml/rss/nyt/Science.xml",
+    "NYT Climate" : "https://rss.nytimes.com/services/xml/rss/nyt/Climate.xml",
+    "TOI" : "https://timesofindia.indiatimes.com/rssfeeds/-2128672765.cms",
+    "TOI Environment" : "https://timesofindia.indiatimes.com/rssfeeds/2647163.cms",
+    "W Post" : "http://feeds.washingtonpost.com/rss/rss_speaking-of-science"
+  },
+  "Sports" : {
+    "Hindu" : "http://www.thehindu.com/sport/?service=rss",
+    "TOI" : "https://timesofindia.indiatimes.com/rssfeeds/4719148.cms",
+    "TOI Cricket" : "https://timesofindia.indiatimes.com/rssfeeds/54829575.cms",
+    "W Post" : "http://feeds.washingtonpost.com/rss/sports"
+  },
+  "Technology" : {
+    "BBC" : "https://feeds.bbci.co.uk/news/technology/rss.xml",
+    "NYT" : "https://rss.nytimes.com/services/xml/rss/nyt/Technology.xml",
+    "TOI" : "https://timesofindia.indiatimes.com/rssfeeds/66949542.cms"
+  },
+  "US" : {
+    "LA Times" : "https://www.latimes.com/nation/rss2.0.xml",
+    "NYT" : "https://rss.nytimes.com/services/xml/rss/nyt/US.xml",
+    "New Yorker" : "https://www.newyorker.com/feed/news"
+  },
+  "World" : {
+    "BBC" : "http://feeds.bbci.co.uk/news/world/rss.xml",
+    "Hindu" : "http://www.thehindu.com/news/international/world/?service=rss",
+    "NYT" : "https://rss.nytimes.com/services/xml/rss/nyt/World.xml",
+    "TOI" : "https://timesofindia.indiatimes.com/rssfeeds/296589292.cms",
+    "W Post" : "http://feeds.washingtonpost.com/rss/world"
+  }
+}
+

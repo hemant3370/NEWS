@@ -2,55 +2,97 @@ package com.hemant.myfeed.ui
 
 import android.content.ActivityNotFoundException
 import android.content.Intent
-import androidx.core.net.toUri
-import androidx.core.content.edit
 import androidx.activity.compose.BackHandler
+import androidx.browser.customtabs.CustomTabsIntent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridScope
+import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
+import androidx.compose.foundation.lazy.staggeredgrid.items
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLocale
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
+import androidx.core.content.edit
+import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.hemant.myfeed.data.Article
-import com.hemant.myfeed.data.feeds
+import com.hemant.myfeed.data.Feed
 import com.hemant.myfeed.data.filterArticles
+import com.hemant.myfeed.data.firstNewsCategory
+import com.hemant.myfeed.data.isComics
+import com.hemant.myfeed.data.TOP_STORIES
 import kotlinx.coroutines.launch
+import java.time.Instant
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+private const val FRONT = "Front Page"
+private const val COMICS = "Comics"
+private const val FEEDS = "Feeds"
+private const val SAVED = "Saved"
+private const val SETTINGS = "Settings"
+private val allTabs = listOf(FRONT to "▤", COMICS to "☺\uFE0E", FEEDS to "☰", SAVED to "❏", SETTINGS to "⚙︎")
+
+/** Everything the front page needs from the app, so portrait and spread layouts share one source. */
+private class Edition(
+    val state: NewsState, val topics: Map<String, List<Feed>>, val articles: List<Article>, val now: Instant,
+    val locale: Locale, val animate: Boolean, val query: String, val searchOpen: Boolean,
+    val onQuery: (String) -> Unit, val onSearchOpen: (Boolean) -> Unit,
+    val onTopic: (String) -> Unit, val onRefresh: () -> Unit, val onRead: (Article) -> Unit,
+) {
+    /** Front-page section links: Top Stories first, then each news section. */
+    val sections = listOf(TOP_STORIES) + topics.keys.filterNot(::isComics)
+}
 
 @Composable
 fun NewsApp(model: NewsViewModel = viewModel()) {
     val state by model.state.collectAsStateWithLifecycle()
+    val topics = state.feeds.groupBy { it.category }
     val context = LocalContext.current
     val locale = LocalLocale.current.platformLocale
     val preferences = remember { context.getSharedPreferences("reading_preferences", 0) }
     var theme by rememberSaveable { mutableStateOf(preferences.getString("theme", "System") ?: "System") }
     var reduceMotion by rememberSaveable { mutableStateOf(preferences.getBoolean("reduce_motion", false)) }
-    var tab by rememberSaveable { mutableStateOf("Today") }
+    var tab by rememberSaveable { mutableStateOf(FRONT) }
     var query by rememberSaveable { mutableStateOf("") }
-    var compactSearch by rememberSaveable { mutableStateOf(false) }
-    var settings by rememberSaveable { mutableStateOf(false) }
-    var savedReaderUrl by rememberSaveable { mutableStateOf<String?>(null) }
+    var searchOpen by rememberSaveable { mutableStateOf(false) }
+    var readerUrl by rememberSaveable { mutableStateOf<String?>(null) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    val now = remember(state.articles) { Instant.now() }
     val open: (Article) -> Unit = { article ->
-        try { context.startActivity(Intent(Intent.ACTION_VIEW, article.url.toUri())) }
+        // Custom Tab: in-app browser; falls back to a regular browser when none supports it.
+        try { CustomTabsIntent.Builder().setShowTitle(true).build().launchUrl(context, article.url.toUri()) }
         catch (_: ActivityNotFoundException) { scope.launch { snackbar.showSnackbar("No browser is installed to open this story.") } }
     }
     val share: (Article) -> Unit = { article ->
@@ -61,170 +103,395 @@ fun NewsApp(model: NewsViewModel = viewModel()) {
             }, "Share story"))
         } catch (_: ActivityNotFoundException) { scope.launch { snackbar.showSnackbar("No sharing apps are available.") } }
     }
-    BackHandler(savedReaderUrl != null || tab != "Today") {
-        if (savedReaderUrl != null) savedReaderUrl = null else tab = "Today"
+    val selectTab: (String) -> Unit = { tab = it; query = ""; searchOpen = false; readerUrl = null }
+    val comics = topics.keys.firstOrNull(::isComics)
+    val tabs = allTabs.filter { it.first != COMICS || comics != null }
+    var newsCategory by rememberSaveable { mutableStateOf<String?>(null) }
+    // Comics share the view model's one open section: switch to it on the Comics tab and back to news elsewhere.
+    LaunchedEffect(tab, comics) {
+        if (comics == null) return@LaunchedEffect
+        val current = model.state.value.category
+        if (tab == COMICS && current != comics) { newsCategory = current; model.load(comics) }
+        else if (tab != COMICS && current == comics) model.load(newsCategory?.takeIf { it in topics || it == TOP_STORIES } ?: firstNewsCategory(state.feeds))
     }
+    BackHandler(readerUrl != null || tab != FRONT) { if (readerUrl != null) readerUrl = null else selectTab(FRONT) }
+
     NewsTheme(theme) {
-        Scaffold(containerColor = MaterialTheme.colorScheme.background,
-            snackbarHost = { SnackbarHost(snackbar) },
-            bottomBar = {
-                NavigationBar(containerColor = MaterialTheme.colorScheme.background, tonalElevation = 0.dp) {
-                    listOf("Today" to "◉", "Explore" to "◎", "Saved" to "▤").forEach { (label, glyph) ->
-                        NavigationBarItem(selected = tab == label, onClick = {
-                            tab = label; query = ""; savedReaderUrl = null
-                        }, icon = { Text(glyph, style = MaterialTheme.typography.titleLarge, modifier = Modifier.clearAndSetSemantics {}) }, label = { Text(label) })
-                    }
-                }
-            }) { insets ->
-            BoxWithConstraints(Modifier.fillMaxSize().padding(insets)) {
-                val wide = maxWidth >= 840.dp
-                val compact = maxHeight < 600.dp
-                Row(Modifier.fillMaxSize().widthIn(max = 1240.dp).align(Alignment.TopCenter).padding(horizontal = if (wide) 32.dp else 20.dp),
-                    horizontalArrangement = Arrangement.spacedBy(32.dp)) {
-                    if (wide) Column(Modifier.width(220.dp).verticalScroll(rememberScrollState()).padding(top = 24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        if (compact) Text("Topics", style = MaterialTheme.typography.titleLarge)
-                        else {
-                            Text("A little perspective.\nEvery day.", style = MaterialTheme.typography.headlineMedium)
-                            Text("Choose a topic, turn a page, and make room for what matters.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        HorizontalDivider()
-                        feeds.forEach { feed ->
-                            TextButton(onClick = { model.load(feed.category); tab = "Today"; query = "" }) { Text(feed.category) }
-                        }
-                    }
-                    Column(Modifier.weight(1f).fillMaxHeight()) {
-                        Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 16.dp), verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween) {
-                            Column {
-                                Text("NEWS", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Black)
-                                if (!compact) Text(LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, d MMMM", locale)).uppercase(),
-                                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            Row {
-                                if (compact) TextButton(onClick = { compactSearch = !compactSearch }) {
-                                    Text(if (compactSearch) "Close search" else "Search")
-                                }
-                                TextButton(onClick = { settings = true }) { Text("Aa  ·  Settings") }
-                            }
-                        }
-                        when (tab) {
-                            "Explore" -> ExploreScreen { category -> model.load(category); query = ""; tab = "Today" }
-                            else -> {
-                                val savedMode = tab == "Saved"
-                                if (!compact) {
-                                    Text(if (savedMode) "Your reading list." else "Your daily perspective.", style = MaterialTheme.typography.headlineMedium)
-                                    Text(if (savedMode) "Good stories, kept close." else "Stay curious. One story at a time.",
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp, bottom = 12.dp))
-                                }
-                                if (!compact || compactSearch) OutlinedTextField(value = query, onValueChange = { query = it }, singleLine = true,
-                                    label = { Text(if (savedMode) "Search saved stories" else "Search this edition") },
-                                    shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth(),
-                                    trailingIcon = { if (query.isNotEmpty()) TextButton(onClick = { query = "" }) { Text("Clear") } })
-                                if (!savedMode) {
-                                    if (!compact) LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
-                                        items(feeds, key = { it.category }) { feed ->
-                                            FilterChip(selected = state.category == feed.category, onClick = { model.load(feed.category) },
-                                                label = { Text(feed.category) })
-                                        }
-                                    }
-                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween) {
-                                        Text(if (state.cached) "OFFLINE EDITION" else "${state.category.uppercase()} / BBC",
-                                            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                                        TextButton(onClick = { model.load() }, enabled = !state.loading) { Text(if (state.loading) "Updating…" else "Refresh ↻") }
-                                    }
-                                } else Spacer(Modifier.height(16.dp))
-                                if (state.message != null && !savedMode) {
-                                    Text(state.message!!, style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 8.dp))
-                                }
-                                val articles = filterArticles(if (savedMode) state.saved else state.articles, query)
-                                when {
-                                    state.loading && articles.isEmpty() && !savedMode -> Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                                        CircularProgressIndicator(Modifier.size(32.dp))
-                                    }
-                                    articles.isEmpty() -> EmptyState(
-                                        title = if (query.isNotBlank()) "No matching stories" else if (savedMode) "A space for your favorites" else "Your edition is on its way",
-                                        body = if (query.isNotBlank()) "Try a different word or clear your search." else if (savedMode)
-                                            "Tap Save story on any article to keep its summary here, even offline." else "Connect to the internet to load the latest stories.",
-                                        action = if (query.isNotBlank()) "Clear search" else if (savedMode) "Discover stories" else "Try again",
-                                        onAction = { if (query.isNotBlank()) query = "" else if (savedMode) tab = "Today" else model.load() },
-                                        modifier = Modifier.weight(1f))
-                                    savedMode && savedReaderUrl == null -> LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.weight(1f)) {
-                                        items(articles, key = { it.url }) { article ->
-                                            Surface(shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth().clickable { savedReaderUrl = article.url }) {
-                                                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                    Text(article.category.uppercase(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                                                    Text(article.title, style = MaterialTheme.typography.titleLarge)
-                                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                                        TextButton(onClick = { savedReaderUrl = article.url }) { Text("Read story →") }
-                                                        TextButton(onClick = { model.toggleSaved(article) }) { Text("Remove") }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                    else -> {
-                                        if (savedMode) TextButton(onClick = { savedReaderUrl = null }) { Text("← Reading list") }
-                                        val ordered = if (savedMode) articles.sortedBy { if (it.url == savedReaderUrl) 0 else 1 } else articles
-                                        // New searches/topics start a fresh edition; refreshes preserve pager identity.
-                                        key(state.category, query, savedMode, savedReaderUrl) {
-                                            PageFlipReader(ordered, state.saved.map { it.url }.toSet(), reduceMotion,
-                                                model::toggleSaved, open, share, Modifier.weight(1f))
-                                        }
-                                    }
-                                }
-                            }
+        val colors = MaterialTheme.colorScheme
+        BoxWithConstraints(Modifier.fillMaxSize().background(colors.background).paperGrain(colors.onBackground)) {
+            val spread = maxWidth >= 700.dp && maxWidth > maxHeight
+            // Transparent so the paper grain shows; content colour must be set or text falls back to black.
+            Scaffold(containerColor = Color.Transparent, contentColor = colors.onBackground, snackbarHost = { SnackbarHost(snackbar) },
+                bottomBar = { if (!spread) IndexTabs(tabs, tab, selectTab) }) { insets ->
+                Row(Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets)) {
+                    if (spread) SideRail(tabs, tab, selectTab)
+                    Box(Modifier.weight(1f).fillMaxHeight()) {
+                        val source = if (tab == SAVED) state.saved else state.articles
+                        val articles = filterArticles(source, query)
+                        val reading = readerUrl?.let { url -> articles.indexOfFirst { it.url == url } }?.takeIf { it >= 0 }
+                        val edition = Edition(state, topics, articles, now, locale, !reduceMotion, query, searchOpen,
+                            onQuery = { query = it }, onSearchOpen = { searchOpen = it; if (!it) query = "" },
+                            onTopic = { model.load(it); selectTab(FRONT) }, onRefresh = { model.load() },
+                            onRead = { readerUrl = it.url })
+                        when {
+                            reading != null -> ReaderPage(articles, reading, state.saved.map { it.url }.toSet(), reduceMotion,
+                                backLabel = when (tab) { SAVED -> "Reading list"; COMICS -> "Comics"; else -> "Front page" },
+                                onBack = { readerUrl = null }, onSave = model::toggleSaved, onOpen = open, onShare = share)
+                            tab == COMICS -> ComicsPage(edition, if (spread) 2 else 1)
+                            tab == FEEDS -> FeedsPage(topics.filterKeys { !isComics(it) }, state.category, if (spread) 3 else 1, edition.onTopic)
+                            tab == SAVED -> SavedPage(edition, spread, onRemove = model::toggleSaved, onDiscover = { selectTab(FRONT) })
+                            tab == SETTINGS -> SettingsPage(theme, reduceMotion,
+                                onTheme = { theme = it; preferences.edit { putString("theme", it) } },
+                                onReduceMotion = { reduceMotion = it; preferences.edit { putBoolean("reduce_motion", it) } })
+                            spread -> SpreadFrontPage(edition)
+                            else -> PortraitFrontPage(edition)
                         }
                     }
                 }
             }
         }
-        if (settings) AlertDialog(onDismissRequest = { settings = false },
-            title = { Text("Make yourself at home") },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Appearance", style = MaterialTheme.typography.titleMedium)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("System", "Light", "Dark").forEach { mode ->
-                            FilterChip(selected = theme == mode, onClick = {
-                                theme = mode; preferences.edit { putString("theme", mode) }
-                            }, label = { Text(mode) })
-                        }
+    }
+}
+
+/** Masthead, date line with the live stamp and the Editions / Feeds menu, section links and search. */
+@Composable
+private fun EditionHeader(edition: Edition, compact: Boolean) {
+    val state = edition.state
+    var menu by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Masthead(compact)
+        DoubleRule()
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(LocalDate.now().format(DateTimeFormatter.ofPattern("EEE, d MMM yyyy", edition.locale)),
+                style = MaterialTheme.typography.bodySmall, maxLines = 2, modifier = Modifier.weight(1f))
+            when {
+                state.loading -> Stamp("Updating…", filled = false)
+                state.cached -> Stamp("Offline edition", filled = false)
+                else -> Stamp("Live RSS")
+            }
+            Box {
+                Text("EDITIONS / FEEDS ▾", style = MaterialTheme.typography.labelSmall, maxLines = 1,
+                    modifier = Modifier.clickable(onClickLabel = "Open editions menu") { menu = true }
+                        .background(MaterialTheme.colorScheme.surfaceContainerHighest, RoundedCornerShape(2.dp))
+                        .padding(horizontal = 8.dp, vertical = 6.dp))
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    edition.sections.forEach { category ->
+                        DropdownMenuItem(text = { Text(category) }, onClick = { menu = false; edition.onTopic(category) },
+                            trailingIcon = { if (category == state.category) Text("✓") })
                     }
                     HorizontalDivider()
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Reduce motion", style = MaterialTheme.typography.titleMedium)
-                            Text("Use a simple slide instead of the 3D page turn.", style = MaterialTheme.typography.bodySmall)
-                        }
-                        Switch(modifier = Modifier.semantics { contentDescription = "Reduce motion" }, checked = reduceMotion, onCheckedChange = {
-                            reduceMotion = it; preferences.edit { putBoolean("reduce_motion", it) }
-                        })
-                    }
-                    Text("Swipe left or right to turn pages. Previous and Next work without gestures. Scroll a story to read more.", style = MaterialTheme.typography.bodySmall)
-                    Text("Headlines and summaries from BBC RSS feeds. Full articles open on the publisher’s website.", style = MaterialTheme.typography.bodySmall)
+                    DropdownMenuItem(text = { Text("Refresh edition") }, enabled = !state.loading,
+                        onClick = { menu = false; edition.onRefresh() })
+                    DropdownMenuItem(text = { Text(if (edition.searchOpen) "Close search" else "Search this edition") },
+                        onClick = { menu = false; edition.onSearchOpen(!edition.searchOpen) })
                 }
-            }, confirmButton = { TextButton(onClick = { settings = false }) { Text("Done") } })
+            }
+        }
+        LazyRow(verticalAlignment = Alignment.CenterVertically) {
+            itemsIndexed(edition.sections, key = { _, it -> it }) { index, category ->
+                if (index > 0) Text("·", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                val selected = category == state.category
+                Text(category, style = MaterialTheme.typography.titleSmall,
+                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground,
+                    textDecoration = if (selected) TextDecoration.Underline else null,
+                    modifier = Modifier.selectable(selected, role = Role.Tab) { edition.onTopic(category) }
+                        .padding(horizontal = 10.dp, vertical = 8.dp))
+            }
+        }
+        if (edition.searchOpen || edition.query.isNotEmpty()) OutlinedTextField(value = edition.query, onValueChange = edition.onQuery,
+            singleLine = true, label = { Text("Search this edition") }, shape = RoundedCornerShape(2.dp),
+            modifier = Modifier.fillMaxWidth(),
+            trailingIcon = { TextButton(onClick = { edition.onSearchOpen(false) }) { Text("Close") } })
+        DoubleRule()
+        state.message?.let { Text(it, style = MaterialTheme.typography.bodySmall, fontStyle = FontStyle.Italic,
+            color = MaterialTheme.colorScheme.onSurfaceVariant) }
+    }
+}
+
+/** Shown in place of stories while the first load runs or when nothing matches. */
+@Composable
+private fun EditionStatus(edition: Edition) {
+    if (edition.state.loading) Box(Modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) {
+        CircularProgressIndicator(Modifier.size(32.dp))
+    } else {
+        val searching = edition.query.isNotBlank()
+        EmptyState(if (searching) "No matching stories" else "The presses are quiet",
+            if (searching) "Try a different word or clear your search." else "Connect to the internet to load the latest stories.",
+            if (searching) "Clear search" else "Try again",
+            onAction = { if (searching) edition.onQuery("") else edition.onRefresh() })
+    }
+}
+
+private val columnGap = 20.dp
+
+/** Staggered newspaper columns with ink rules between them; every story shows its photo when the feed has one. */
+private fun LazyStaggeredGridScope.storyColumns(stories: List<Article>, edition: Edition) {
+    items(stories, key = { it.url }) { article ->
+        Column(Modifier.columnRule(columnGap)) {
+            StoryCard(article, edition.now, showImage = true, onOpen = { edition.onRead(article) })
+            DashedRule()
+        }
+    }
+}
+
+/** Single-column broadsheet: masthead, lead story, then staggered two-column stories. */
+@Composable
+private fun PortraitFrontPage(edition: Edition) {
+    val articles = frontPageOrder(edition.articles)
+    // Padding outside the grid and clipping to it hide the column rule beside the first column.
+    LazyVerticalStaggeredGrid(StaggeredGridCells.Fixed(2), Modifier.fillMaxSize().widthIn(max = 720.dp).padding(horizontal = 16.dp).clipToBounds(),
+        contentPadding = PaddingValues(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(columnGap)) {
+        item(span = StaggeredGridItemSpan.FullLine) { EditionHeader(edition, compact = false) }
+        if (articles.isEmpty()) { item(span = StaggeredGridItemSpan.FullLine) { EditionStatus(edition) }; return@LazyVerticalStaggeredGrid }
+        item(key = "lead:${articles[0].url}", span = StaggeredGridItemSpan.FullLine) {
+            Column {
+                LeadStory(articles[0], edition.now, 220.dp, edition.animate, onOpen = { edition.onRead(articles[0]) })
+                DoubleRule()
+            }
+        }
+        storyColumns(articles.drop(1), edition)
+        item(span = StaggeredGridItemSpan.FullLine) { Text("“News is the first rough draft of history.”", style = MaterialTheme.typography.bodyMedium,
+            fontStyle = FontStyle.Italic, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(24.dp)) }
+    }
+}
+
+/** Open newspaper: lead story and News Wire on the left page, staggered three columns on the right, a fold between. */
+@Composable
+private fun SpreadFrontPage(edition: Edition) {
+    val articles = frontPageOrder(edition.articles)
+    val wire = articles.drop(1).take(6)
+    val rest = articles.drop(1 + wire.size)
+    val ink = MaterialTheme.colorScheme.onBackground
+    Row(Modifier.fillMaxSize().padding(12.dp).border(1.dp, ink).padding(3.dp).border(2.dp, ink)) {
+        LazyColumn(Modifier.weight(1f).fillMaxHeight(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)) {
+            item { EditionHeader(edition, compact = true) }
+            if (articles.isEmpty()) { item { EditionStatus(edition) }; return@LazyColumn }
+            item(key = "lead:${articles[0].url}") {
+                LeadStory(articles[0], edition.now, 200.dp, edition.animate, onOpen = { edition.onRead(articles[0]) })
+            }
+            if (wire.isNotEmpty()) item {
+                DoubleRule()
+                Text("NEWS WIRE", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 10.dp).semantics { heading() })
+            }
+            items(wire, key = { "wire:${it.url}" }) { WireItem(it, edition.now) { edition.onRead(it) }; DashedRule() }
+        }
+        // Centre fold.
+        Box(Modifier.width(20.dp).fillMaxHeight().background(Brush.horizontalGradient(
+            listOf(Color.Transparent, Color.Black.copy(alpha = .16f), Color.Transparent))))
+        LazyVerticalStaggeredGrid(StaggeredGridCells.Fixed(3), Modifier.weight(1.35f).fillMaxHeight().padding(horizontal = 16.dp).clipToBounds(),
+            contentPadding = PaddingValues(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(columnGap)) {
+            item(span = StaggeredGridItemSpan.FullLine) {
+                Column {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("NEWS  ✦  A BROADER VIEW", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+                        Text("No. ${LocalDate.now().dayOfYear}", style = MaterialTheme.typography.bodySmall, fontStyle = FontStyle.Italic)
+                    }
+                    Text(edition.state.category.uppercase() + "  ·  " + (if (edition.state.category == TOP_STORIES) "Every source, shuffled"
+                        else edition.topics[edition.state.category].orEmpty().joinToString(" · ") { it.source }), style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, modifier = Modifier.padding(vertical = 6.dp))
+                    DoubleRule()
+                }
+            }
+            storyColumns(rest, edition)
+        }
+    }
+}
+
+/** Leads with the first of the top six stories that has a photograph. */
+private fun frontPageOrder(articles: List<Article>): List<Article> {
+    val lead = articles.take(6).indexOfFirst { it.image.isNotEmpty() }
+    return if (lead <= 0) articles else listOf(articles[lead]) + articles.filterIndexed { index, _ -> index != lead }
+}
+
+@Composable
+private fun ReaderPage(articles: List<Article>, start: Int, savedUrls: Set<String>, reduceMotion: Boolean, backLabel: String,
+                       onBack: () -> Unit, onSave: (Article) -> Unit, onOpen: (Article) -> Unit, onShare: (Article) -> Unit) {
+    Column(Modifier.fillMaxSize().widthIn(max = 900.dp).padding(horizontal = 16.dp, vertical = 8.dp)) {
+        TextButton(onClick = onBack) { Text("← $backLabel") }
+        // A new starting story builds a fresh pager; refreshes keep the reader where it is.
+        key(articles.getOrNull(start)?.url) {
+            PageFlipReader(articles, savedUrls, reduceMotion, onSave, onOpen, onShare, Modifier.weight(1f), initialPage = start)
+        }
     }
 }
 
 @Composable
-private fun ExploreScreen(onSelect: (String) -> Unit) {
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
+private fun PageTitle(title: String) {
+    Column(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(title, style = MaterialTheme.typography.displayMedium, textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().semantics { heading() })
+        DoubleRule()
+    }
+}
+
+/** The funny pages: each strip shown whole, one or two columns. */
+@Composable
+private fun ComicsPage(edition: Edition, columns: Int) {
+    LazyColumn(Modifier.fillMaxSize().widthIn(max = if (columns > 1) 1100.dp else 720.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)) {
         item {
-            Text("Follow your curiosity.", style = MaterialTheme.typography.headlineLarge)
-            Text("A wider world, a fresh perspective.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 12.dp))
+            PageTitle("The Funny Pages")
+            edition.topics[edition.state.category]?.let { strips ->
+                Text(strips.joinToString(" · ") { it.source }, style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp))
+            }
         }
-        items(feeds, key = { it.category }) { feed ->
-            Surface(shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth().clickable { onSelect(feed.category) }) {
-                Column {
-                    EditorialArt(feed.category, feeds.indexOf(feed), Modifier.fillMaxWidth().height(120.dp))
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(feed.source, style = MaterialTheme.typography.labelLarge)
-                        Text("Explore →", color = MaterialTheme.colorScheme.primary)
+        // Until the switch to Comics lands, the open section is still a news one.
+        if (!isComics(edition.state.category)) return@LazyColumn
+        if (edition.articles.isEmpty()) { item { EditionStatus(edition) }; return@LazyColumn }
+        items(edition.articles.chunked(columns), key = { row -> row.joinToString { it.url } }) { row ->
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+                repeat(columns) { column ->
+                    if (column > 0) VerticalRule(Modifier.padding(vertical = 12.dp))
+                    val strip = row.getOrNull(column)
+                    if (strip == null) Spacer(Modifier.weight(1f))
+                    else Column(Modifier.weight(1f).clickable(onClickLabel = "Read strip") { edition.onRead(strip) }
+                        .padding(horizontal = if (columns > 1) 10.dp else 0.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(strip.title, style = MaterialTheme.typography.titleLarge)
+                        if (strip.image.isNotEmpty()) HalftoneImage(strip.image, Modifier.fillMaxWidth(), fit = true)
+                        Byline(strip, edition.now)
                     }
                 }
+            }
+            DashedRule()
+        }
+    }
+}
+
+@Composable
+private fun FeedsPage(topics: Map<String, List<Feed>>, current: String, columns: Int, onSelect: (String) -> Unit) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)) {
+        item { PageTitle("The Sections") }
+        items(topics.entries.chunked(columns), key = { row -> row.joinToString { it.key } }) { row ->
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+                repeat(columns) { column ->
+                    if (column > 0) VerticalRule(Modifier.padding(vertical = 12.dp))
+                    val topic = row.getOrNull(column)
+                    if (topic == null) Spacer(Modifier.weight(1f))
+                    else Column(Modifier.weight(1f).selectable(topic.key == current, role = Role.Button) { onSelect(topic.key) }
+                        .padding(horizontal = if (columns > 1) 12.dp else 0.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(topic.key.uppercase(), style = MaterialTheme.typography.headlineMedium)
+                            if (topic.key == current) Stamp("Reading")
+                        }
+                        Text(topic.value.joinToString(" · ") { it.source }, style = MaterialTheme.typography.bodyMedium,
+                            fontStyle = FontStyle.Italic, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("${topic.value.size} ${if (topic.value.size == 1) "source" else "sources"}  ·  Read section →",
+                            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            }
+            DashedRule()
+        }
+    }
+}
+
+@Composable
+private fun SavedPage(edition: Edition, wide: Boolean, onRemove: (Article) -> Unit, onDiscover: () -> Unit) {
+    val articles = edition.articles
+    LazyColumn(Modifier.fillMaxSize().widthIn(max = if (wide) 1100.dp else 720.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)) {
+        item {
+            PageTitle("Your Reading List")
+            if (edition.state.saved.isNotEmpty()) OutlinedTextField(value = edition.query, onValueChange = edition.onQuery, singleLine = true,
+                label = { Text("Search saved stories") }, shape = RoundedCornerShape(2.dp), modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp))
+        }
+        if (articles.isEmpty()) item {
+            val searching = edition.query.isNotBlank()
+            EmptyState(if (searching) "No matching stories" else "Nothing clipped yet",
+                if (searching) "Try a different word or clear your search." else "Tap Save story on any article to keep it here, even offline.",
+                if (searching) "Clear search" else "Read the front page",
+                onAction = { if (searching) edition.onQuery("") else onDiscover() })
+        }
+        items(articles.chunked(if (wide) 2 else 1), key = { row -> row.joinToString { it.url } }) { row ->
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+                row.forEachIndexed { index, article ->
+                    if (index > 0) VerticalRule(Modifier.padding(vertical = 12.dp))
+                    Column(Modifier.weight(1f).padding(horizontal = if (wide) 10.dp else 0.dp)) {
+                        StoryCard(article, edition.now, showImage = true, onOpen = { edition.onRead(article) })
+                        TextButton(onClick = { onRemove(article) }, modifier = Modifier.semantics {
+                            contentDescription = "Remove ${article.title} from reading list" }) { Text("Remove") }
+                    }
+                }
+                if (row.size == 1 && wide) Spacer(Modifier.weight(1f))
+            }
+            DashedRule()
+        }
+    }
+}
+
+@Composable
+private fun SettingsPage(theme: String, reduceMotion: Boolean, onTheme: (String) -> Unit, onReduceMotion: (Boolean) -> Unit) {
+    Column(Modifier.fillMaxSize().widthIn(max = 720.dp).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        PageTitle("Settings")
+        Text("EDITION", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("System" to "System", "Light" to "Morning paper", "Dark" to "Night edition").forEach { (mode, label) ->
+                FilterChip(selected = theme == mode, onClick = { onTheme(mode) }, label = { Text(label) })
+            }
+        }
+        DashedRule()
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Reduce motion", style = MaterialTheme.typography.titleMedium)
+                Text("Use a simple slide instead of the 3D page turn, and keep photographs still.", style = MaterialTheme.typography.bodySmall)
+            }
+            Switch(modifier = Modifier.semantics { contentDescription = "Reduce motion" }, checked = reduceMotion, onCheckedChange = onReduceMotion)
+        }
+        DashedRule()
+        Text("Swipe left or right to turn pages. Previous and Next work without gestures. Scroll a story to read more.",
+            style = MaterialTheme.typography.bodySmall)
+        Text("Headlines and summaries from publisher RSS feeds. Full articles open on the publisher’s website.",
+            style = MaterialTheme.typography.bodySmall)
+        Text("Typefaces: UnifrakturMaguntia, Oswald and Libre Baskerville, under the SIL Open Font License.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** Bottom navigation styled as newspaper index tabs. */
+@Composable
+private fun IndexTabs(tabs: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Column(Modifier.background(colors.surfaceContainer).windowInsetsPadding(WindowInsets.navigationBars)) {
+        DoubleRule(color = colors.outline)
+        Row(Modifier.fillMaxWidth().height(64.dp)) {
+            tabs.forEach { (label, glyph) ->
+                val active = selected == label
+                Column(Modifier.weight(1f).fillMaxHeight().selectable(active, role = Role.Tab) { onSelect(label) }
+                    .background(if (active) colors.surfaceContainerHighest else Color.Transparent),
+                    horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(Modifier.fillMaxWidth().height(3.dp).background(if (active) colors.primary else Color.Transparent))
+                    Spacer(Modifier.weight(1f))
+                    Text(glyph, style = MaterialTheme.typography.titleLarge, color = if (active) colors.primary else colors.onBackground,
+                        modifier = Modifier.clearAndSetSemantics {})
+                    Text(label.uppercase(), style = MaterialTheme.typography.labelSmall, maxLines = 1,
+                        color = if (active) colors.primary else colors.onBackground)
+                    Spacer(Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
+
+/** Landscape navigation: vintage filing tabs down the left edge. */
+@Composable
+private fun SideRail(tabs: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Column(Modifier.width(88.dp).fillMaxHeight().background(colors.surfaceContainer).verticalScroll(rememberScrollState())
+        .padding(vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        tabs.forEach { (label, glyph) ->
+            val active = selected == label
+            Column(Modifier.fillMaxWidth().padding(end = 8.dp)
+                .background(if (active) colors.primary else colors.surfaceContainerHighest, RoundedCornerShape(topEnd = 8.dp, bottomEnd = 8.dp))
+                .selectable(active, role = Role.Tab) { onSelect(label) }.padding(vertical = 12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                val ink = if (active) colors.onPrimary else colors.onBackground
+                Text(glyph, style = MaterialTheme.typography.titleLarge, color = ink, modifier = Modifier.clearAndSetSemantics {})
+                Text(label.uppercase(), style = MaterialTheme.typography.labelSmall, color = ink, textAlign = TextAlign.Center)
             }
         }
     }
@@ -234,10 +501,10 @@ private fun ExploreScreen(onSelect: (String) -> Unit) {
 private fun EmptyState(title: String, body: String, action: String, onAction: () -> Unit, modifier: Modifier = Modifier) {
     Column(modifier.fillMaxWidth().padding(24.dp), verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(title, style = MaterialTheme.typography.titleLarge)
+        Text(title.uppercase(), style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
         Spacer(Modifier.height(12.dp))
-        Text(body, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(body, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
         Spacer(Modifier.height(16.dp))
-        OutlinedButton(onClick = onAction) { Text(action) }
+        OutlinedButton(onClick = onAction, shape = RoundedCornerShape(2.dp)) { Text(action) }
     }
 }

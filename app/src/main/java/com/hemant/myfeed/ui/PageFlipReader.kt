@@ -1,6 +1,7 @@
 package com.hemant.myfeed.ui
 
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
@@ -22,6 +23,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.hemant.myfeed.data.Article
@@ -33,10 +35,10 @@ import kotlin.math.absoluteValue
 fun PageFlipReader(
     articles: List<Article>, savedUrls: Set<String>, reduceMotion: Boolean,
     onSave: (Article) -> Unit, onOpen: (Article) -> Unit, onShare: (Article) -> Unit,
-    modifier: Modifier = Modifier,
+    modifier: Modifier = Modifier, initialPage: Int = 0,
 ) {
     if (articles.isEmpty()) return
-    val pager = rememberPagerState(pageCount = { articles.size })
+    val pager = rememberPagerState(initialPage = initialPage.coerceIn(0, articles.lastIndex), pageCount = { articles.size })
     val scope = rememberCoroutineScope()
     val direction = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1f else 1f
     Column(modifier) {
@@ -55,7 +57,7 @@ fun PageFlipReader(
                     cameraDistance = 18 * density
                     alpha = if (amount >= .999f) 0f else 1f
                     clip = true
-                    shape = RoundedCornerShape(24.dp)
+                    shape = RoundedCornerShape(4.dp)
                 }
             }.drawWithContent {
                 drawContent()
@@ -90,28 +92,36 @@ fun PageFlipReader(
 @Composable
 private fun StorySheet(article: Article, index: Int, saved: Boolean, onSave: (Article) -> Unit,
                        onOpen: (Article) -> Unit, onShare: (Article) -> Unit) {
-    Surface(shape = RoundedCornerShape(24.dp), tonalElevation = 1.dp, modifier = Modifier.fillMaxSize()) {
-        BoxWithConstraints {
+    val colors = MaterialTheme.colorScheme
+    Surface(shape = RoundedCornerShape(4.dp), color = colors.background, border = BorderStroke(1.dp, colors.outline),
+        modifier = Modifier.fillMaxSize()) {
+        BoxWithConstraints(Modifier.paperGrain(colors.onBackground)) {
             val compact = maxHeight < 250.dp
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                if (!compact) EditorialArt(article.category, index, Modifier.fillMaxWidth().height(150.dp))
-                Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                if (!compact) {
+                    if (article.image.isNotEmpty()) HalftoneImage(article.image, Modifier.fillMaxWidth().height(190.dp))
+                    else EditorialArt(article.category, index, Modifier.fillMaxWidth().height(150.dp))
+                }
+                Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(article.category.uppercase(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                        Text("/", color = MaterialTheme.colorScheme.outline)
+                        Kicker(article.category)
+                        Text("/", color = colors.outline)
                         Text(article.source, style = MaterialTheme.typography.labelMedium)
                     }
-                    Text(article.title, style = MaterialTheme.typography.headlineMedium)
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    Text(article.summary.ifBlank { "Read the full story at ${article.source}." }, style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(article.title.uppercase(), style = MaterialTheme.typography.headlineMedium)
+                    DoubleRule()
+                    if (article.summary.isBlank()) Text("Read the full story at ${article.source}.", style = MaterialTheme.typography.bodyLarge)
+                    else DropCapText(article.summary)
                     if (article.published.isNotBlank()) Text(article.published, style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Button(onClick = { onOpen(article) }, modifier = Modifier.fillMaxWidth()) { Text("Read full story  ↗") }
+                        fontStyle = FontStyle.Italic, color = colors.onSurfaceVariant)
+                    Button(onClick = { onOpen(article) }, shape = RoundedCornerShape(2.dp), modifier = Modifier.fillMaxWidth()) {
+                        Text("READ FULL STORY  ↗")
+                    }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        OutlinedButton(onClick = { onSave(article) }, modifier = Modifier.testTag("save:${article.url}").semantics {
-                            contentDescription = if (saved) "Remove saved story" else "Save story"
-                        }) { Text(if (saved) "✓ Saved" else "+ Save story") }
+                        OutlinedButton(onClick = { onSave(article) }, shape = RoundedCornerShape(2.dp),
+                            modifier = Modifier.testTag("save:${article.url}").semantics {
+                                contentDescription = if (saved) "Remove saved story" else "Save story"
+                            }) { Text(if (saved) "✓ Saved" else "+ Save story") }
                         TextButton(onClick = { onShare(article) }) { Text("Share ↗") }
                     }
                 }

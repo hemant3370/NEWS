@@ -17,7 +17,7 @@ import androidx.compose.ui.unit.dp
 /** Local vector artwork: a deliberate editorial cover, never a fake news photograph. */
 @Composable
 fun EditorialArt(category: String, index: Int, modifier: Modifier = Modifier) {
-    val palettes = listOf(Color(0xFF304F43), Color(0xFF48576A), Color(0xFF715244), Color(0xFF55593D))
+    val palettes = listOf(Color(0xFF5C5346), Color(0xFF3E3A33), Color(0xFF6E4B3A), Color(0xFF4B4A3F))
     val base = palettes[index % palettes.size]
     Box(modifier.background(base)) {
         Canvas(Modifier.fillMaxSize()) {
