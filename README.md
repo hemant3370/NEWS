@@ -3,6 +3,7 @@
 Static website for the NEWS Android app, hosted with GitHub Pages.
 
 - Home: https://hemant3370.github.io/NEWS/
+- Contact: https://hemant3370.github.io/NEWS/contact/
 - Privacy policy: https://hemant3370.github.io/NEWS/privacy-policy/
 
 GitHub Pages source: `gh-pages` branch, `/` (root). No build or dependencies required. `.nojekyll` bypasses Jekyll.
