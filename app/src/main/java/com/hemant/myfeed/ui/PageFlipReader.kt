@@ -26,6 +26,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.text.style.TextOverflow
 import com.hemant.myfeed.data.Article
 import com.hemant.myfeed.data.isComics
 import kotlinx.coroutines.launch
@@ -98,7 +101,8 @@ private fun StorySheet(article: Article, index: Int, saved: Boolean, onSave: (Ar
         modifier = Modifier.fillMaxSize()) {
         BoxWithConstraints(Modifier.paperGrain(colors.onBackground)) {
             val compact = maxHeight < 250.dp
-            Column(Modifier.verticalScroll(rememberScrollState())) {
+            Column {
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                 if (!compact) {
                     if (article.image.isNotEmpty()) HalftoneImage(article.image, Modifier.fillMaxWidth().height(190.dp), color = isComics(article.category))
                     else EditorialArt(article.category, index, Modifier.fillMaxWidth().height(150.dp))
@@ -118,14 +122,28 @@ private fun StorySheet(article: Article, index: Int, saved: Boolean, onSave: (Ar
                     Button(onClick = { onOpen(article) }, shape = RoundedCornerShape(2.dp), modifier = Modifier.fillMaxWidth()) {
                         Text("READ FULL STORY  ↗")
                     }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        OutlinedButton(onClick = { onSave(article) }, shape = RoundedCornerShape(2.dp),
-                            modifier = Modifier.testTag("save:${article.url}").semantics {
-                                contentDescription = if (saved) "Remove saved story" else "Save story"
-                            }) { Text(if (saved) "✓ Saved" else "+ Save story") }
-                        TextButton(onClick = { onShare(article) }) { Text("Share ↗") }
-                    }
                 }
+            }
+            // Save and Share stay on the sheet's bottom edge, however long the story is.
+            HorizontalDivider(color = colors.outline)
+            Row(Modifier.fillMaxWidth().background(colors.background).padding(horizontal = 24.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val haptics = LocalHapticFeedback.current
+                // Filled once saved, so the state reads at a glance.
+                OutlinedButton(onClick = {
+                    haptics.performHapticFeedback(if (saved) HapticFeedbackType.SegmentTick else HapticFeedbackType.Confirm)
+                    onSave(article)
+                }, shape = RoundedCornerShape(2.dp),
+                    colors = if (saved) ButtonDefaults.buttonColors() else ButtonDefaults.outlinedButtonColors(),
+                    border = BorderStroke(1.dp, if (saved) colors.primary else colors.outline),
+                    modifier = Modifier.testTag("save:${article.url}").semantics {
+                        contentDescription = if (saved) "Saved. Remove from saved stories" else "Save story"
+                    }) { Text(if (saved) "✓ Saved" else "+ Save story") }
+                if (saved) Text("In your Saved tab", style = MaterialTheme.typography.bodySmall, fontStyle = FontStyle.Italic,
+                    color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                else Spacer(Modifier.weight(1f))
+                TextButton(onClick = { onShare(article) }) { Text("Share ↗") }
+            }
             }
         }
     }

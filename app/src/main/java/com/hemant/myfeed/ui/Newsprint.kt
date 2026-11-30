@@ -65,10 +65,6 @@ private fun speckleTile(size: Int, dots: Int, seed: Int, radius: (Random) -> Flo
 }
 
 private val grainTile by lazy { speckleTile(128, 1400, 7, { .3f + it.nextFloat() * .8f }, { it.nextFloat() * .07f }) }
-private val halftoneTile by lazy {
-    ImageBitmap(6, 6).also { Canvas(it).drawCircle(Offset(3f, 3f), 1.4f, Paint().apply { color = Color.Black }) }
-}
-
 /** Newsprint grain behind content, tinted with the ink colour so it works on both editions. */
 fun Modifier.paperGrain(ink: Color) = drawWithCache {
     val brush = ShaderBrush(ImageShader(grainTile, TileMode.Repeated, TileMode.Repeated))
@@ -145,9 +141,9 @@ private val halftoneFilter = run {
     ColorFilter.colorMatrix(ColorMatrix(row(1.07f) + row(1f) + row(.88f) + floatArrayOf(0f, 0f, 0f, 1f, 0f)))
 }
 
-/** Black-and-white halftone photo with a vignette; slowly drifts unless motion is reduced.
+/** Sepia press photo with a vignette; slowly drifts unless motion is reduced.
  *  `fit` shows the whole picture at its own shape (comic strips) instead of cropping to the given height.
- *  `color` keeps the original colours with no halftone or vignette (comic strips, or every photo when the reader asks). */
+ *  `color` keeps the original colours with no sepia or vignette (comic strips, or every photo when the reader asks). */
 @Composable
 fun HalftoneImage(url: String, modifier: Modifier = Modifier, animate: Boolean = false, fit: Boolean = false, color: Boolean = false) {
     val color = color || LocalColorPhotos.current
@@ -158,7 +154,6 @@ fun HalftoneImage(url: String, modifier: Modifier = Modifier, animate: Boolean =
         .drawWithContent {
             drawContent()
             if (color) return@drawWithContent
-            drawRect(ShaderBrush(ImageShader(halftoneTile, TileMode.Repeated, TileMode.Repeated)), alpha = .16f)
             drawRect(Brush.radialGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .38f)),
                 center, size.maxDimension * .72f))
         }) {

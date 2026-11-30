@@ -37,6 +37,13 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.foundation.text.KeyboardOptions
@@ -150,7 +157,8 @@ fun NewsApp(model: NewsViewModel = viewModel()) {
                                 backLabel = when (tab) { SAVED -> "Reading list"; COMICS -> "Comics"; else -> "Front page" },
                                 onBack = { readerUrl = null }, onSave = model::toggleSaved, onOpen = open, onShare = share)
                             tab == COMICS -> ComicsPage(edition, if (spread) 2 else 1)
-                            tab == FEEDS -> FeedsPage(topics.filterKeys { !isComics(it) }, state.category, if (spread) 3 else 1, edition.onTopic,
+                            tab == FEEDS -> FeedsPage(topics.filterKeys { !isComics(it) }, state.category, state.source, if (spread) 3 else 1,
+                                onSelect = { topic, source -> model.load(topic, source); selectTab(FRONT) },
                                 state.customSources, onAdd = model::addSource, onRemove = model::removeSource)
                             tab == SAVED -> SavedPage(edition, spread, onRemove = model::toggleSaved, onDiscover = { selectTab(FRONT) })
                             tab == SETTINGS -> SettingsPage(theme, reduceMotion, colorPhotos,
@@ -211,13 +219,21 @@ private fun EditionHeader(edition: Edition, compact: Boolean) {
                     color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground,
                     textDecoration = if (selected) TextDecoration.Underline else null,
                     modifier = Modifier.selectable(selected, enabled = state.catalogReady, role = Role.Tab) { edition.onTopic(category) }
-                        .padding(horizontal = 10.dp, vertical = 8.dp))
+                        .heightIn(min = 48.dp).wrapContentHeight().padding(horizontal = 10.dp))
             }
             if (!state.catalogReady) {
                 items(3, key = { "category-placeholder:$it" }) { index ->
                     Spacer(Modifier.padding(horizontal = 10.dp).width(if (index == 1) 56.dp else 40.dp)
                         .height(6.dp).background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)))
                 }
+            }
+        }
+        state.source?.let { source ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Only $source", style = MaterialTheme.typography.bodySmall, fontStyle = FontStyle.Italic, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                TextButton(onClick = { edition.onTopic(state.category) },
+                    modifier = Modifier.semantics { contentDescription = "Read all of ${state.category}" }) { Text("Whole section") }
             }
         }
         if (edition.searchOpen || edition.query.isNotEmpty()) OutlinedTextField(value = edition.query, onValueChange = edition.onQuery,
@@ -431,7 +447,8 @@ private fun ComicsPage(edition: Edition, columns: Int) {
 }
 
 @Composable
-private fun FeedsPage(topics: Map<String, List<Feed>>, current: String, columns: Int, onSelect: (String) -> Unit,
+private fun FeedsPage(topics: Map<String, List<Feed>>, current: String, currentSource: String?, columns: Int,
+                      onSelect: (String, String?) -> Unit,
                       custom: List<Feed>, onAdd: suspend (String, String, String) -> SourceError?, onRemove: (Feed) -> Unit) {
     var adding by rememberSaveable { mutableStateOf(false) }
     if (adding) AddSourceDialog(topics.keys.toList(), onAdd, onDismiss = { adding = false })
@@ -443,15 +460,19 @@ private fun FeedsPage(topics: Map<String, List<Feed>>, current: String, columns:
                     if (column > 0) VerticalRule(Modifier.padding(vertical = 12.dp))
                     val topic = row.getOrNull(column)
                     if (topic == null) Spacer(Modifier.weight(1f))
-                    else Column(Modifier.weight(1f).selectable(topic.key == current, role = Role.Button) { onSelect(topic.key) }
+                    else Column(Modifier.weight(1f).selectable(topic.key == current, role = Role.Button) { onSelect(topic.key, null) }
+                        .semantics {
+                            customActions = topic.value.map { feed ->
+                                CustomAccessibilityAction("Read only ${feed.source}") { onSelect(topic.key, feed.source); true }
+                            }
+                        }
                         .padding(horizontal = if (columns > 1) 12.dp else 0.dp, vertical = 14.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(topic.key.uppercase(), style = MaterialTheme.typography.headlineMedium)
                             if (topic.key == current) Stamp("Reading")
                         }
-                        Text(topic.value.joinToString(" · ") { it.source }, style = MaterialTheme.typography.bodyMedium,
-                            fontStyle = FontStyle.Italic, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        SourceLinks(topic.value, if (topic.key == current) currentSource else null) { onSelect(topic.key, it) }
                         Text("${topic.value.size} ${if (topic.value.size == 1) "source" else "sources"}  ·  Read section →",
                             style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                     }
@@ -461,6 +482,21 @@ private fun FeedsPage(topics: Map<String, List<Feed>>, current: String, columns:
         }
         item { YourSources(custom, onRemove, onAdd = { adding = true }) }
     }
+}
+
+/** "BBC · NYT · TOI" with each name reading only that source; the open one is underlined. */
+@Composable
+private fun SourceLinks(feeds: List<Feed>, reading: String?, onSource: (String) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val text = buildAnnotatedString {
+        feeds.forEachIndexed { index, feed ->
+            if (index > 0) append(" · ")
+            val open = feed.source == reading
+            withLink(LinkAnnotation.Clickable(feed.url, TextLinkStyles(SpanStyle(color = if (open) colors.primary else colors.onSurfaceVariant,
+                textDecoration = if (open) TextDecoration.Underline else null))) { onSource(feed.source) }) { append(feed.source) }
+        }
+    }
+    Text(text, style = MaterialTheme.typography.bodyMedium, fontStyle = FontStyle.Italic, color = colors.onSurfaceVariant)
 }
 
 /** The reader's own sources, with removal; they sit beside the database catalog in every section list. */

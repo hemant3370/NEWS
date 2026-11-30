@@ -47,10 +47,12 @@ const val TOP_STORIES = "Top Stories"
 /** Section the front page opens on: Top Stories, unless Comics is all there is. */
 fun firstNewsCategory(feeds: List<Feed>): String = if (feeds.any { !isComics(it.category) }) TOP_STORIES else feeds.first().category
 
-/** Sources behind a section; Top Stories draws on every news section. */
-fun feedsFor(category: String, feeds: List<Feed>): List<Feed> =
-    if (category == TOP_STORIES) feeds.filterNot { isComics(it.category) || it.category.equals("Cities", ignoreCase = true) }
-    else feeds.filter { it.category == category }
+/** Sources behind a section; Top Stories draws on every news section. `source` narrows it to one publisher. */
+fun feedsFor(category: String, feeds: List<Feed>, source: String? = null): List<Feed> {
+    val section = if (category == TOP_STORIES) feeds.filterNot { isComics(it.category) || it.category.equals("Cities", ignoreCase = true) }
+        else feeds.filter { it.category == category }
+    return if (source == null) section else section.filter { it.source == source }
+}
 
 /** Reads the Realtime Database tree {topic: {source: url}}, keeping its order. */
 fun parseFeeds(tree: Map<String, Map<String, Any?>>): List<Feed> = tree.flatMap { (category, sources) ->

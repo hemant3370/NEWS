@@ -73,4 +73,13 @@ class FeedConfigTest {
         assertEquals(feeds, forCountry(feeds, "us"))
         assertEquals(feeds.drop(1), forCountry(feeds, "IN"))
     }
+
+    @Test fun narrowsASectionToOneSource() {
+        val feeds = listOf(Feed("World", "https://a.example/1", "BBC"), Feed("World", "https://a.example/2", "CNN"),
+            Feed("Science", "https://a.example/3", "BBC"))
+        assertEquals(listOf(feeds[0]), feedsFor("World", feeds, "BBC"))
+        assertEquals(listOf(feeds[0], feeds[2]), feedsFor(TOP_STORIES, feeds, "BBC"))
+        assertEquals(emptyList<Feed>(), feedsFor("World", feeds, "Gone"))
+        assertEquals(feeds.take(2), feedsFor("World", feeds, null))
+    }
 }

@@ -37,6 +37,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 data class NewsState(
     val feeds: List<Feed> = emptyList(),
     val catalogReady: Boolean = false,
+    /** One publisher within `category`, picked from Feeds; null reads the whole section. */
+    val source: String? = null,
     val category: String = TOP_STORIES,
     val articles: List<Article> = emptyList(),
     val saved: List<Article> = emptyList(),
@@ -115,10 +117,11 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
         val old = state.value
         if (old.catalogReady && next == old.feeds) return
         mutableState.update { it.copy(feeds = next, catalogReady = true) }
-        val current = feedsFor(old.category, next)
-        // Reload when the open topic was removed or its sources changed.
-        if (current.isEmpty()) load(firstNewsCategory(next))
-        else if (!old.catalogReady || current != feedsFor(old.category, old.feeds)) load(old.category)
+        val current = feedsFor(old.category, next, old.source)
+        // Reload when the open topic or source was removed or its feeds changed.
+        if (feedsFor(old.category, next).isEmpty()) load(firstNewsCategory(next))
+        else if (current.isEmpty()) load(old.category)
+        else if (!old.catalogReady || current != feedsFor(old.category, old.feeds, old.source)) load(old.category, old.source)
     }
 
     /** Validates, then test-fetches the feed so only sources that return stories are kept; null on success. */
@@ -164,18 +167,24 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
         return null
     }
 
-    fun load(category: String = state.value.category) {
-        val topic = feedsFor(category, state.value.feeds).ifEmpty { return }
+    /** Opens a section, or one source in it. With no arguments, refreshes what is open. */
+    fun load(category: String? = null, source: String? = null) {
+        val pick = if (category == null) state.value.source else source
+        val section = category ?: state.value.category
+        val topic = feedsFor(section, state.value.feeds, pick).ifEmpty { return }
+        // A source gets its own cache file; source names may contain characters a file name can't.
+        val key = pick?.let { "$section~" + it.replace('/', '-').replace('\\', '-') } ?: section
         feedJob?.cancel()
         feedJob = viewModelScope.launch {
             mutableState.update {
-                it.copy(category = category, articles = if (it.category == category) it.articles else emptyList(),
+                it.copy(category = section, source = pick,
+                    articles = if (it.category == section && it.source == pick) it.articles else emptyList(),
                     loading = true, message = null, cached = false)
             }
-            val cached = repository.cached(category)
+            val cached = repository.cached(key)
             if (cached.isNotEmpty()) mutableState.update { it.copy(articles = cached, cached = true) }
             try {
-                val fresh = repository.fetchTopic(topic, category, mix = category == TOP_STORIES)
+                val fresh = repository.fetchTopic(topic, key, mix = section == TOP_STORIES && pick == null)
                 mutableState.update { it.copy(articles = fresh, loading = false, cached = false) }
             } catch (cancelled: CancellationException) {
                 throw cancelled
