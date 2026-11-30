@@ -1,13 +1,11 @@
-# NEWS website
+# NEWS / Simply Syndicated website
 
-Static website for the NEWS Android app, hosted with GitHub Pages.
+GitHub Pages source: `gh-pages`, root directory. Buildless HTML and CSS; `.nojekyll` bypasses Jekyll.
 
 - Home: https://hemant3370.github.io/NEWS/
 - Contact: https://hemant3370.github.io/NEWS/contact/
-- Privacy policy: https://hemant3370.github.io/NEWS/privacy-policy/
+- Privacy: https://hemant3370.github.io/NEWS/privacy-policy/
 
-GitHub Pages source: `gh-pages` branch, `/` (root). No build or dependencies required. `.nojekyll` bypasses Jekyll.
+Preview with `python3 -m http.server 8000`. Typography and palette match the Android app at de08564. Bundled font licenses are in assets/licenses. Privacy descriptions reflect the implementation at that commit, including anonymous Firebase authentication and local custom sources. Keep these descriptions in sync with future releases.
 
-To preview, run `python3 -m http.server 8000` in this branch's checkout. Edit `index.html`, `privacy-policy/index.html`, and `styles.css`, then push to `gh-pages` to deploy.
-
-The privacy policy is based on the Android implementation on master at 5a03327. Review it whenever SDKs or data practices change. Screenshot assets come from the original repository and depict the historical app UI.
+UI screenshots supplied by the developer on November 30, 2026 show the iPhone edition; homepage copy identifies the platform.
