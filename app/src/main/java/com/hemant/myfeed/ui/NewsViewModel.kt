@@ -14,12 +14,17 @@ import com.hemant.myfeed.data.forCountry
 import android.telephony.TelephonyManager
 import java.util.Locale
 import com.hemant.myfeed.data.parseFeeds
+import com.hemant.myfeed.data.SourceCheck
+import com.hemant.myfeed.data.SourceError
+import com.hemant.myfeed.data.mergeSources
+import com.hemant.myfeed.data.validateCustomSource
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.database.DataSnapshot
 import com.google.firebase.database.DatabaseError
 import com.google.firebase.database.FirebaseDatabase
 import com.google.firebase.database.ValueEventListener
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -27,12 +32,15 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 
 data class NewsState(
-    val feeds: List<Feed> = defaultFeeds,
+    val feeds: List<Feed> = emptyList(),
+    val catalogReady: Boolean = false,
     val category: String = TOP_STORIES,
     val articles: List<Article> = emptyList(),
     val saved: List<Article> = emptyList(),
+    val customSources: List<Feed> = emptyList(),
     val loading: Boolean = true,
     val cached: Boolean = false,
     val message: String? = null,
@@ -44,6 +52,9 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
     val state = mutableState.asStateFlow()
     private var feedJob: Job? = null
     private val bookmarkMutex = Mutex()
+    private val sourceMutex = Mutex()
+    private var remoteFeeds = defaultFeeds
+    private val catalogReceived = CompletableDeferred<Unit>()
     private val bookmarksReady = viewModelScope.launch {
         mutableState.update { it.copy(saved = repository.saved()) }
     }
@@ -63,29 +74,94 @@ class NewsViewModel(application: Application) : AndroidViewModel(application) {
             val tree = snapshot.children.associate { topic ->
                 topic.key.orEmpty() to topic.children.associate { it.key.orEmpty() to it.value }
             }
-            applyFeeds(forCountry(parseFeeds(tree), country))
+            remoteFeeds = forCountry(parseFeeds(tree), country).ifEmpty { defaultFeeds }
+            if (state.value.catalogReady) applyFeeds(mergeSources(remoteFeeds, state.value.customSources))
+            catalogReceived.complete(Unit)
         }
-        override fun onCancelled(error: DatabaseError) = Unit // Keep the current list.
+
+        override fun onCancelled(error: DatabaseError) {
+            catalogReceived.complete(Unit)
+        }
+    }
+
+    private val sourcesReady = viewModelScope.launch {
+        val custom = repository.customSources()
+        mutableState.update { it.copy(customSources = custom) }
     }
 
     init {
-        // Start with the built-in list, then switch to the database list once signed in.
-        load(firstNewsCategory(state.value.feeds))
+        // Firebase can deliver its persisted catalog before the network responds. Wait for that
+        // first snapshot before presenting a section list or starting the initial edition.
         val auth = FirebaseAuth.getInstance()
-        if (auth.currentUser != null) feedsRef.addValueEventListener(feedListener)
-        else auth.signInAnonymously().addOnSuccessListener { feedsRef.addValueEventListener(feedListener) }
+        if (auth.currentUser != null) {
+            feedsRef.addValueEventListener(feedListener)
+        } else {
+            auth.signInAnonymously()
+                .addOnSuccessListener {
+                    viewModelScope.launch { feedsRef.addValueEventListener(feedListener) }
+                }
+                .addOnFailureListener { catalogReceived.complete(Unit) }
+        }
+        viewModelScope.launch {
+            sourcesReady.join()
+            withTimeoutOrNull(4_000L) { catalogReceived.await() }
+            applyFeeds(mergeSources(remoteFeeds, state.value.customSources))
+        }
     }
 
     override fun onCleared() = feedsRef.removeEventListener(feedListener)
 
     private fun applyFeeds(next: List<Feed>) {
         val old = state.value
-        if (next == old.feeds) return
-        mutableState.update { it.copy(feeds = next) }
+        if (old.catalogReady && next == old.feeds) return
+        mutableState.update { it.copy(feeds = next, catalogReady = true) }
         val current = feedsFor(old.category, next)
         // Reload when the open topic was removed or its sources changed.
         if (current.isEmpty()) load(firstNewsCategory(next))
-        else if (current != feedsFor(old.category, old.feeds)) load(old.category)
+        else if (!old.catalogReady || current != feedsFor(old.category, old.feeds)) load(old.category)
+    }
+
+    /** Validates, then test-fetches the feed so only sources that return stories are kept; null on success. */
+    suspend fun addSource(name: String, url: String, section: String): SourceError? {
+        val feed = when (val check = validateCustomSource(name, url, section, state.value.feeds)) {
+            is SourceCheck.Invalid -> return check.error
+            is SourceCheck.Valid -> check.feed
+        }
+        try {
+            repository.fetch(feed)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            return SourceError.fromFetchError(error)
+        }
+        sourcesReady.join()
+        return sourceMutex.withLock {
+            // The list may have changed during the fetch.
+            if (state.value.feeds.any { it.url.equals(feed.url, ignoreCase = true) }) SourceError.DUPLICATE_URL
+            else saveSources(state.value.customSources + feed)
+        }
+    }
+
+    fun removeSource(feed: Feed) {
+        viewModelScope.launch {
+            sourcesReady.join()
+            sourceMutex.withLock {
+                saveSources(state.value.customSources - feed)?.let { error -> mutableState.update { it.copy(message = error.message) } }
+            }
+        }
+    }
+
+    private suspend fun saveSources(next: List<Feed>): SourceError? {
+        try {
+            repository.saveCustomSources(next)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            return SourceError.SAVE_FAILED
+        }
+        mutableState.update { it.copy(customSources = next) }
+        if (state.value.catalogReady) applyFeeds(mergeSources(remoteFeeds, next))
+        return null
     }
 
     fun load(category: String = state.value.category) {

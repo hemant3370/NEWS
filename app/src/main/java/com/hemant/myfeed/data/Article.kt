@@ -55,14 +55,18 @@ fun feedsFor(category: String, feeds: List<Feed>): List<Feed> =
 /** Reads the Realtime Database tree {topic: {source: url}}, keeping its order. */
 fun parseFeeds(tree: Map<String, Map<String, Any?>>): List<Feed> = tree.flatMap { (category, sources) ->
     val topic = category.trim()
-    // Topic becomes a cache file name, so no path separators.
-    if (topic.isEmpty() || topic.length > 40 || topic.any { it == '/' || it == '\\' }) emptyList()
+    if (!isValidTopic(topic)) emptyList()
     else sources.mapNotNull { (source, url) ->
-        // Cleartext traffic is disabled, so http links are upgraded to https.
-        val link = (url as? String)?.trim()?.replaceFirst(Regex("^http://", RegexOption.IGNORE_CASE), "https://").orEmpty()
+        val link = httpsUpgraded((url as? String)?.trim().orEmpty())
         if (source.isBlank() || !isWebUrl(link)) null else Feed(topic, link, source.trim())
     }
 }.ifEmpty { defaultFeeds }
+
+/** Topic becomes a cache file name, so no path separators. */
+fun isValidTopic(topic: String): Boolean = topic.isNotEmpty() && topic.length <= 40 && topic.none { it == '/' || it == '\\' }
+
+/** Cleartext traffic is disabled, so http links are upgraded to https. */
+fun httpsUpgraded(value: String): String = value.replaceFirst(Regex("^http://", RegexOption.IGNORE_CASE), "https://")
 
 /** RSS uses RFC 1123 dates, Atom uses ISO 8601; anything else sorts last. */
 fun publishedAt(value: String): Instant? = runCatching {
@@ -109,7 +113,7 @@ fun leadSummary(summary: String): String = summary.split(Regex("(?<=[.!?])\\s+")
 
 fun isWebUrl(value: String): Boolean = runCatching {
     val uri = URI(value)
-    uri.scheme in setOf("https", "http") && !uri.host.isNullOrBlank() && uri.userInfo == null
+    uri.scheme?.lowercase() in setOf("https", "http") && !uri.host.isNullOrBlank() && uri.userInfo == null
 }.getOrDefault(false)
 
 fun filterArticles(articles: List<Article>, query: String): List<Article> {

@@ -1,8 +1,14 @@
 <resources>
     <style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:fontFamily">sans</item>
-        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightStatusBar">@bool/news_launch_light_bars</item>
         <item name="android:windowActionModeOverlay">true</item>
-        <item name="android:windowBackground">#F7F5F0</item>
+        <item name="android:windowBackground">@color/news_launch_paper</item>
+    </style>
+    <style name="AppTheme.Launch" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/news_launch_paper</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/launch_blank_icon</item>
+        <item name="android:windowLightStatusBar">@bool/news_launch_light_bars</item>
+        <item name="postSplashScreenTheme">@style/AppTheme</item>
     </style>
 </resources>

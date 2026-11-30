@@ -26,6 +26,21 @@ class NewsRepository(context: Context) {
     suspend fun saved(): List<Article> = read("saved.json")
     suspend fun saveBookmarks(articles: List<Article>) = write("saved.json", articles)
 
+    /** Reader-added sources; anything that no longer passes the URL/topic rules is dropped on read. */
+    suspend fun customSources(): List<Feed> = withContext(Dispatchers.IO) {
+        runCatching {
+            val array = JSONArray(AtomicFile(File(directory, "sources.json")).openRead().bufferedReader().use { it.readText() })
+            List(array.length()) { index ->
+                val item = array.getJSONObject(index)
+                Feed(item.getString("category"), item.getString("url"), item.getString("source"))
+            }.filter { isWebUrl(it.url) && isValidTopic(it.category) && it.source.isNotBlank() }
+        }.getOrDefault(emptyList())
+    }
+
+    suspend fun saveCustomSources(feeds: List<Feed>) = writeJson("sources.json", JSONArray().apply {
+        feeds.forEach { put(JSONObject().put("category", it.category).put("url", it.url).put("source", it.source)) }
+    })
+
     suspend fun fetch(feed: Feed): List<Article> = withContext(Dispatchers.IO) {
         val connection = URL(feed.url).openConnection() as HttpURLConnection
         try {
@@ -33,21 +48,20 @@ class NewsRepository(context: Context) {
             connection.readTimeout = 12_000
             connection.setRequestProperty("User-Agent", "NEWS/3.0 (Android RSS reader)")
             connection.setRequestProperty("Accept", "application/rss+xml, application/atom+xml, application/xml, text/xml")
-            check(connection.responseCode in 200..299) { "Feed unavailable" }
+            if (connection.responseCode !in 200..299) throw FeedException(FeedError.UNAVAILABLE)
             val bytes = connection.inputStream.use { input ->
                 val output = java.io.ByteArrayOutputStream()
                 val buffer = ByteArray(8192)
                 var count = input.read(buffer)
                 while (count != -1) {
-                    check(output.size() + count <= 2_000_000) { "Feed too large" }
+                    if (output.size() + count > 2_000_000) throw FeedException(FeedError.TOO_LARGE)
                     output.write(buffer, 0, count)
                     count = input.read(buffer)
                 }
                 output.toByteArray()
             }
-            check(bytes.size <= 2_000_000) { "Feed too large" }
             val articles = parser.parse(bytes.toString(Charsets.UTF_8).reader(), feed)
-            check(articles.isNotEmpty()) { "No stories in this feed" }
+            if (articles.isEmpty()) throw FeedException(FeedError.EMPTY)
             articles
         } finally {
             connection.disconnect()
@@ -82,14 +96,16 @@ class NewsRepository(context: Context) {
         }.getOrDefault(emptyList())
     }
 
-    private suspend fun write(name: String, articles: List<Article>) = withContext(Dispatchers.IO) {
-        val array = JSONArray()
+    private suspend fun write(name: String, articles: List<Article>) = writeJson(name, JSONArray().apply {
         articles.forEach { article ->
-            array.put(JSONObject().apply {
+            put(JSONObject().apply {
                 put("title", article.title); put("summary", article.summary); put("url", article.url)
                 put("category", article.category); put("source", article.source); put("published", article.published); put("image", article.image)
             })
         }
+    })
+
+    private suspend fun writeJson(name: String, array: JSONArray) = withContext(Dispatchers.IO) {
         val file = AtomicFile(File(directory, name))
         val stream = file.startWrite()
         try {
@@ -101,3 +117,7 @@ class NewsRepository(context: Context) {
         }
     }
 }
+
+/** Why one feed couldn't be read; a test fetch of a new source turns it into reader copy. */
+enum class FeedError { UNAVAILABLE, TOO_LARGE, DECLARATION, EMPTY }
+class FeedException(val reason: FeedError) : IllegalStateException(reason.name)

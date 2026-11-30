@@ -17,7 +17,7 @@ class RssParser {
         val text = StringBuilder()
         while (parser.eventType != XmlPullParser.END_DOCUMENT) {
             when (parser.eventType) {
-                XmlPullParser.DOCDECL -> error("Document declarations are not supported")
+                XmlPullParser.DOCDECL -> throw FeedException(FeedError.DECLARATION)
                 XmlPullParser.START_TAG -> {
                     val name = parser.name.lowercase()
                     if (fields != null && isImageTag(parser, name)) {

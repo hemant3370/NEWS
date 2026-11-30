@@ -27,6 +27,7 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.hemant.myfeed.data.Article
+import com.hemant.myfeed.data.isComics
 import kotlinx.coroutines.launch
 import kotlin.math.absoluteValue
 
@@ -99,7 +100,7 @@ private fun StorySheet(article: Article, index: Int, saved: Boolean, onSave: (Ar
             val compact = maxHeight < 250.dp
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 if (!compact) {
-                    if (article.image.isNotEmpty()) HalftoneImage(article.image, Modifier.fillMaxWidth().height(190.dp))
+                    if (article.image.isNotEmpty()) HalftoneImage(article.image, Modifier.fillMaxWidth().height(190.dp), color = isComics(article.category))
                     else EditorialArt(article.category, index, Modifier.fillMaxWidth().height(150.dp))
                 }
                 Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {

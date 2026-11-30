@@ -31,21 +31,32 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLocale
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.hemant.myfeed.READING_PREFERENCES
+import com.hemant.myfeed.REDUCE_MOTION
 import com.hemant.myfeed.data.Article
 import com.hemant.myfeed.data.Feed
+import com.hemant.myfeed.data.SourceError
 import com.hemant.myfeed.data.filterArticles
 import com.hemant.myfeed.data.firstNewsCategory
 import com.hemant.myfeed.data.isComics
@@ -80,9 +91,10 @@ fun NewsApp(model: NewsViewModel = viewModel()) {
     val topics = state.feeds.groupBy { it.category }
     val context = LocalContext.current
     val locale = LocalLocale.current.platformLocale
-    val preferences = remember { context.getSharedPreferences("reading_preferences", 0) }
+    val preferences = remember { context.getSharedPreferences(READING_PREFERENCES, 0) }
     var theme by rememberSaveable { mutableStateOf(preferences.getString("theme", "System") ?: "System") }
-    var reduceMotion by rememberSaveable { mutableStateOf(preferences.getBoolean("reduce_motion", false)) }
+    var reduceMotion by rememberSaveable { mutableStateOf(preferences.getBoolean(REDUCE_MOTION, false)) }
+    var colorPhotos by rememberSaveable { mutableStateOf(preferences.getBoolean("color_photos", false)) }
     var tab by rememberSaveable { mutableStateOf(FRONT) }
     var query by rememberSaveable { mutableStateOf("") }
     var searchOpen by rememberSaveable { mutableStateOf(false) }
@@ -116,7 +128,7 @@ fun NewsApp(model: NewsViewModel = viewModel()) {
     }
     BackHandler(readerUrl != null || tab != FRONT) { if (readerUrl != null) readerUrl = null else selectTab(FRONT) }
 
-    NewsTheme(theme) {
+    NewsTheme(theme) { CompositionLocalProvider(LocalColorPhotos provides colorPhotos) {
         val colors = MaterialTheme.colorScheme
         BoxWithConstraints(Modifier.fillMaxSize().background(colors.background).paperGrain(colors.onBackground)) {
             val spread = maxWidth >= 700.dp && maxWidth > maxHeight
@@ -138,11 +150,13 @@ fun NewsApp(model: NewsViewModel = viewModel()) {
                                 backLabel = when (tab) { SAVED -> "Reading list"; COMICS -> "Comics"; else -> "Front page" },
                                 onBack = { readerUrl = null }, onSave = model::toggleSaved, onOpen = open, onShare = share)
                             tab == COMICS -> ComicsPage(edition, if (spread) 2 else 1)
-                            tab == FEEDS -> FeedsPage(topics.filterKeys { !isComics(it) }, state.category, if (spread) 3 else 1, edition.onTopic)
+                            tab == FEEDS -> FeedsPage(topics.filterKeys { !isComics(it) }, state.category, if (spread) 3 else 1, edition.onTopic,
+                                state.customSources, onAdd = model::addSource, onRemove = model::removeSource)
                             tab == SAVED -> SavedPage(edition, spread, onRemove = model::toggleSaved, onDiscover = { selectTab(FRONT) })
-                            tab == SETTINGS -> SettingsPage(theme, reduceMotion,
+                            tab == SETTINGS -> SettingsPage(theme, reduceMotion, colorPhotos,
                                 onTheme = { theme = it; preferences.edit { putString("theme", it) } },
-                                onReduceMotion = { reduceMotion = it; preferences.edit { putBoolean("reduce_motion", it) } })
+                                onReduceMotion = { reduceMotion = it; preferences.edit { putBoolean(REDUCE_MOTION, it) } },
+                                onColorPhotos = { colorPhotos = it; preferences.edit { putBoolean("color_photos", it) } })
                             spread -> SpreadFrontPage(edition)
                             else -> PortraitFrontPage(edition)
                         }
@@ -150,7 +164,7 @@ fun NewsApp(model: NewsViewModel = viewModel()) {
                 }
             }
         }
-    }
+    } }
 }
 
 /** Masthead, date line with the live stamp and the Editions / Feeds menu, section links and search. */
@@ -165,13 +179,15 @@ private fun EditionHeader(edition: Edition, compact: Boolean) {
             Text(LocalDate.now().format(DateTimeFormatter.ofPattern("EEE, d MMM yyyy", edition.locale)),
                 style = MaterialTheme.typography.bodySmall, maxLines = 2, modifier = Modifier.weight(1f))
             when {
-                state.loading -> Stamp("Updating…", filled = false)
+                state.loading -> Stamp("Updating…", filled = false, modifier = Modifier.semantics {
+                    progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate
+                })
                 state.cached -> Stamp("Offline edition", filled = false)
                 else -> Stamp("Live RSS")
             }
             Box {
                 Text("EDITIONS / FEEDS ▾", style = MaterialTheme.typography.labelSmall, maxLines = 1,
-                    modifier = Modifier.clickable(onClickLabel = "Open editions menu") { menu = true }
+                    modifier = Modifier.clickable(enabled = state.catalogReady, onClickLabel = "Open editions menu") { menu = true }
                         .background(MaterialTheme.colorScheme.surfaceContainerHighest, RoundedCornerShape(2.dp))
                         .padding(horizontal = 8.dp, vertical = 6.dp))
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -194,8 +210,14 @@ private fun EditionHeader(edition: Edition, compact: Boolean) {
                 Text(category, style = MaterialTheme.typography.titleSmall,
                     color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground,
                     textDecoration = if (selected) TextDecoration.Underline else null,
-                    modifier = Modifier.selectable(selected, role = Role.Tab) { edition.onTopic(category) }
+                    modifier = Modifier.selectable(selected, enabled = state.catalogReady, role = Role.Tab) { edition.onTopic(category) }
                         .padding(horizontal = 10.dp, vertical = 8.dp))
+            }
+            if (!state.catalogReady) {
+                items(3, key = { "category-placeholder:$it" }) { index ->
+                    Spacer(Modifier.padding(horizontal = 10.dp).width(if (index == 1) 56.dp else 40.dp)
+                        .height(6.dp).background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)))
+                }
             }
         }
         if (edition.searchOpen || edition.query.isNotEmpty()) OutlinedTextField(value = edition.query, onValueChange = edition.onQuery,
@@ -224,6 +246,35 @@ private fun EditionStatus(edition: Edition) {
 
 private val columnGap = 20.dp
 
+/** Unprinted story slots keep the front page's structure visible while the edition loads. */
+@Composable
+private fun BlankStorySlot(imageHeight: Dp, lead: Boolean = false) {
+    val colors = MaterialTheme.colorScheme
+    val rule = colors.outlineVariant.copy(alpha = 0.55f)
+    val lineHeight = if (lead) 14.dp else 8.dp
+    Column(
+        Modifier.fillMaxWidth().padding(vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(if (lead) 10.dp else 6.dp),
+    ) {
+        Spacer(Modifier.width(40.dp).height(6.dp).background(rule))
+        Spacer(Modifier.fillMaxWidth(0.86f).height(lineHeight).background(rule))
+        Spacer(Modifier.fillMaxWidth(0.62f).height(lineHeight).background(rule))
+        Box(Modifier.fillMaxWidth().height(imageHeight)
+            .background(colors.surfaceVariant.copy(alpha = 0.40f))
+            .border(1.dp, rule))
+        Spacer(Modifier.fillMaxWidth(0.73f).height(5.dp).background(rule))
+    }
+}
+
+private fun LazyStaggeredGridScope.blankStoryColumns(count: Int) {
+    items(count, key = { "blank-story:$it" }) {
+        Column(Modifier.columnRule(columnGap)) {
+            BlankStorySlot(110.dp)
+            DashedRule()
+        }
+    }
+}
+
 /** Staggered newspaper columns with ink rules between them; every story shows its photo when the feed has one. */
 private fun LazyStaggeredGridScope.storyColumns(stories: List<Article>, edition: Edition) {
     items(stories, key = { it.url }) { article ->
@@ -241,8 +292,21 @@ private fun PortraitFrontPage(edition: Edition) {
     // Padding outside the grid and clipping to it hide the column rule beside the first column.
     LazyVerticalStaggeredGrid(StaggeredGridCells.Fixed(2), Modifier.fillMaxSize().widthIn(max = 720.dp).padding(horizontal = 16.dp).clipToBounds(),
         contentPadding = PaddingValues(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(columnGap)) {
-        item(span = StaggeredGridItemSpan.FullLine) { EditionHeader(edition, compact = false) }
-        if (articles.isEmpty()) { item(span = StaggeredGridItemSpan.FullLine) { EditionStatus(edition) }; return@LazyVerticalStaggeredGrid }
+        item(key = "edition-header", span = StaggeredGridItemSpan.FullLine) { EditionHeader(edition, compact = false) }
+        if (articles.isEmpty()) {
+            if (edition.state.loading && edition.query.isBlank()) {
+                item(key = "blank-lead", span = StaggeredGridItemSpan.FullLine) {
+                    Column {
+                        BlankStorySlot(220.dp, lead = true)
+                        DoubleRule()
+                    }
+                }
+                blankStoryColumns(4)
+            } else {
+                item(span = StaggeredGridItemSpan.FullLine) { EditionStatus(edition) }
+            }
+            return@LazyVerticalStaggeredGrid
+        }
         item(key = "lead:${articles[0].url}", span = StaggeredGridItemSpan.FullLine) {
             Column {
                 LeadStory(articles[0], edition.now, 220.dp, edition.animate, onOpen = { edition.onRead(articles[0]) })
@@ -264,8 +328,14 @@ private fun SpreadFrontPage(edition: Edition) {
     val ink = MaterialTheme.colorScheme.onBackground
     Row(Modifier.fillMaxSize().padding(12.dp).border(1.dp, ink).padding(3.dp).border(2.dp, ink)) {
         LazyColumn(Modifier.weight(1f).fillMaxHeight(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)) {
-            item { EditionHeader(edition, compact = true) }
-            if (articles.isEmpty()) { item { EditionStatus(edition) }; return@LazyColumn }
+            item(key = "edition-header") { EditionHeader(edition, compact = true) }
+            if (articles.isEmpty()) {
+                item {
+                    if (edition.state.loading && edition.query.isBlank()) BlankStorySlot(200.dp, lead = true)
+                    else EditionStatus(edition)
+                }
+                return@LazyColumn
+            }
             item(key = "lead:${articles[0].url}") {
                 LeadStory(articles[0], edition.now, 200.dp, edition.animate, onOpen = { edition.onRead(articles[0]) })
             }
@@ -292,7 +362,8 @@ private fun SpreadFrontPage(edition: Edition) {
                     DoubleRule()
                 }
             }
-            storyColumns(rest, edition)
+            if (articles.isEmpty() && edition.state.loading && edition.query.isBlank()) blankStoryColumns(6)
+            else storyColumns(rest, edition)
         }
     }
 }
@@ -349,7 +420,7 @@ private fun ComicsPage(edition: Edition, columns: Int) {
                         .padding(horizontal = if (columns > 1) 10.dp else 0.dp, vertical = 14.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(strip.title, style = MaterialTheme.typography.titleLarge)
-                        if (strip.image.isNotEmpty()) HalftoneImage(strip.image, Modifier.fillMaxWidth(), fit = true)
+                        if (strip.image.isNotEmpty()) HalftoneImage(strip.image, Modifier.fillMaxWidth(), fit = true, color = true)
                         Byline(strip, edition.now)
                     }
                 }
@@ -360,7 +431,10 @@ private fun ComicsPage(edition: Edition, columns: Int) {
 }
 
 @Composable
-private fun FeedsPage(topics: Map<String, List<Feed>>, current: String, columns: Int, onSelect: (String) -> Unit) {
+private fun FeedsPage(topics: Map<String, List<Feed>>, current: String, columns: Int, onSelect: (String) -> Unit,
+                      custom: List<Feed>, onAdd: suspend (String, String, String) -> SourceError?, onRemove: (Feed) -> Unit) {
+    var adding by rememberSaveable { mutableStateOf(false) }
+    if (adding) AddSourceDialog(topics.keys.toList(), onAdd, onDismiss = { adding = false })
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)) {
         item { PageTitle("The Sections") }
         items(topics.entries.chunked(columns), key = { row -> row.joinToString { it.key } }) { row ->
@@ -385,7 +459,79 @@ private fun FeedsPage(topics: Map<String, List<Feed>>, current: String, columns:
             }
             DashedRule()
         }
+        item { YourSources(custom, onRemove, onAdd = { adding = true }) }
     }
+}
+
+/** The reader's own sources, with removal; they sit beside the database catalog in every section list. */
+@Composable
+private fun YourSources(custom: List<Feed>, onRemove: (Feed) -> Unit, onAdd: () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("YOUR SOURCES", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.semantics { heading() })
+        if (custom.isEmpty()) Text("Add any RSS or Atom feed. It joins the section you choose and Top Stories.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        custom.forEach { feed ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(feed.source, style = MaterialTheme.typography.titleMedium)
+                    Text("${feed.category}  ·  ${feed.url}", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+                }
+                TextButton(onClick = { onRemove(feed) }, modifier = Modifier.semantics {
+                    contentDescription = "Remove ${feed.source} from ${feed.category}" }) { Text("Remove") }
+            }
+            DashedRule()
+        }
+        OutlinedButton(onClick = onAdd, shape = RoundedCornerShape(2.dp)) { Text("+ Add a source") }
+    }
+}
+
+@Composable
+private fun AddSourceDialog(sections: List<String>, onAdd: suspend (String, String, String) -> SourceError?, onDismiss: () -> Unit) {
+    var name by rememberSaveable { mutableStateOf("") }
+    var url by rememberSaveable { mutableStateOf("") }
+    var section by rememberSaveable { mutableStateOf("") }
+    var error by remember { mutableStateOf<SourceError?>(null) }
+    var checking by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    AlertDialog(
+        onDismissRequest = { if (!checking) onDismiss() },
+        title = { Text("Add a source") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(name, { name = it; error = null }, label = { Text("Name") }, singleLine = true, enabled = !checking,
+                    modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(url, { url = it; error = null }, label = { Text("Feed address") }, singleLine = true, enabled = !checking,
+                    placeholder = { Text("https://example.com/rss.xml") },
+                    supportingText = { Text("The address of an RSS or Atom feed, not the website’s home page.") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
+                    modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(section, { section = it; error = null }, label = { Text("Section") }, singleLine = true, enabled = !checking,
+                    supportingText = { Text("Pick a section or type a new one.") }, modifier = Modifier.fillMaxWidth())
+                if (sections.isNotEmpty()) LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(sections) { topic ->
+                        FilterChip(selected = section == topic, enabled = !checking,
+                            onClick = { section = topic; error = null }, label = { Text(topic) })
+                    }
+                }
+                error?.let { Text(it.message, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+            }
+        },
+        confirmButton = {
+            if (checking) CircularProgressIndicator(Modifier.size(24.dp).semantics { contentDescription = "Checking feed" })
+            else TextButton(enabled = name.isNotBlank() && url.isNotBlank() && section.isNotBlank(), onClick = {
+                scope.launch {
+                    checking = true
+                    error = onAdd(name, url, section)
+                    checking = false
+                    if (error == null) onDismiss()
+                }
+            }) { Text("Add") }
+        },
+        dismissButton = { TextButton(enabled = !checking, onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 @Composable
@@ -423,7 +569,8 @@ private fun SavedPage(edition: Edition, wide: Boolean, onRemove: (Article) -> Un
 }
 
 @Composable
-private fun SettingsPage(theme: String, reduceMotion: Boolean, onTheme: (String) -> Unit, onReduceMotion: (Boolean) -> Unit) {
+private fun SettingsPage(theme: String, reduceMotion: Boolean, colorPhotos: Boolean, onTheme: (String) -> Unit,
+                         onReduceMotion: (Boolean) -> Unit, onColorPhotos: (Boolean) -> Unit) {
     Column(Modifier.fillMaxSize().widthIn(max = 720.dp).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)) {
         PageTitle("Settings")
@@ -440,6 +587,14 @@ private fun SettingsPage(theme: String, reduceMotion: Boolean, onTheme: (String)
                 Text("Use a simple slide instead of the 3D page turn, and keep photographs still.", style = MaterialTheme.typography.bodySmall)
             }
             Switch(modifier = Modifier.semantics { contentDescription = "Reduce motion" }, checked = reduceMotion, onCheckedChange = onReduceMotion)
+        }
+        DashedRule()
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Colour photographs", style = MaterialTheme.typography.titleMedium)
+                Text("Show every picture in its original colours instead of black-and-white newsprint.", style = MaterialTheme.typography.bodySmall)
+            }
+            Switch(modifier = Modifier.semantics { contentDescription = "Colour photographs" }, checked = colorPhotos, onCheckedChange = onColorPhotos)
         }
         DashedRule()
         Text("Swipe left or right to turn pages. Previous and Next work without gestures. Scroll a story to read more.",

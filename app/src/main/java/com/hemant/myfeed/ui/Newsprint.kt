@@ -15,6 +15,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,7 +47,10 @@ import com.hemant.myfeed.data.timeAgo
 import java.time.Instant
 import kotlin.random.Random
 
-const val MASTHEAD = "The Daily Chronicle"
+const val MASTHEAD = "Simply Syndicated"
+
+/** Settings → Colour photographs: every picture keeps its original colours. */
+val LocalColorPhotos = compositionLocalOf { false }
 
 private fun speckleTile(size: Int, dots: Int, seed: Int, radius: (Random) -> Float, alpha: (Random) -> Float): ImageBitmap {
     val bitmap = ImageBitmap(size, size)
@@ -142,20 +146,23 @@ private val halftoneFilter = run {
 }
 
 /** Black-and-white halftone photo with a vignette; slowly drifts unless motion is reduced.
- *  `fit` shows the whole picture at its own shape (comic strips) instead of cropping to the given height. */
+ *  `fit` shows the whole picture at its own shape (comic strips) instead of cropping to the given height.
+ *  `color` keeps the original colours with no halftone or vignette (comic strips, or every photo when the reader asks). */
 @Composable
-fun HalftoneImage(url: String, modifier: Modifier = Modifier, animate: Boolean = false, fit: Boolean = false) {
+fun HalftoneImage(url: String, modifier: Modifier = Modifier, animate: Boolean = false, fit: Boolean = false, color: Boolean = false) {
+    val color = color || LocalColorPhotos.current
     val scale = if (animate) rememberInfiniteTransition("photo").animateFloat(1f, 1.08f,
         infiniteRepeatable(tween(12_000, easing = LinearEasing), RepeatMode.Reverse), "drift").value else 1f
     Box(modifier.clipToBounds().background(MaterialTheme.colorScheme.surfaceVariant)
         .border(1.dp, MaterialTheme.colorScheme.onBackground.copy(alpha = .7f))
         .drawWithContent {
             drawContent()
+            if (color) return@drawWithContent
             drawRect(ShaderBrush(ImageShader(halftoneTile, TileMode.Repeated, TileMode.Repeated)), alpha = .16f)
             drawRect(Brush.radialGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .38f)),
                 center, size.maxDimension * .72f))
         }) {
-        AsyncImage(model = url, contentDescription = null, colorFilter = halftoneFilter,
+        AsyncImage(model = url, contentDescription = null, colorFilter = if (color) null else halftoneFilter,
             contentScale = if (fit) ContentScale.FillWidth else ContentScale.Crop,
             modifier = (if (fit) Modifier.fillMaxWidth() else Modifier.fillMaxSize()).graphicsLayer { scaleX = scale; scaleY = scale })
     }

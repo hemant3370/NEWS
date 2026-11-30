@@ -1,0 +1,4 @@
+<resources>
+    <color name="news_launch_paper">@color/news_launch_night_paper</color>
+    <bool name="news_launch_light_bars">false</bool>
+</resources>

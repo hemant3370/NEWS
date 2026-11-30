@@ -1,0 +1,7 @@
+<resources>
+    <color name="news_icon_crimson">#8B2626</color>
+    <color name="news_launch_day_paper">#F4EFE6</color>
+    <color name="news_launch_paper">@color/news_launch_day_paper</color>
+    <color name="news_launch_night_paper">#1C1A17</color>
+    <bool name="news_launch_light_bars">true</bool>
+</resources>
