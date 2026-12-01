@@ -1,0 +1,33 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<style>
+@font-face { font-family: Mast; src: url(../app/src/main/res/font/masthead_blackletter.ttf); }
+@font-face { font-family: Head; src: url(../app/src/main/res/font/headline_oswald.ttf); }
+@font-face { font-family: Body; src: url(../app/src/main/res/font/body_baskerville.ttf); }
+@font-face { font-family: Body; font-style: italic; src: url(../app/src/main/res/font/body_baskerville_italic.ttf); }
+* { margin: 0; box-sizing: border-box; }
+html, body { width: 1024px; height: 500px; overflow: hidden; }
+body { background: #F4EFE6; color: #1A1918; position: relative;
+  background-image: radial-gradient(rgba(26,25,24,.05) 1px, transparent 1px); background-size: 5px 5px; }
+.left { position: absolute; left: 56px; top: 0; bottom: 0; width: 540px; display: flex; flex-direction: column; justify-content: center; }
+.rule { border-top: 3px solid #1A1918; border-bottom: 1px solid #1A1918; height: 7px; }
+h1 { font-family: Mast; font-weight: normal; font-size: 76px; line-height: 1.05; margin: 18px 0 6px; white-space: nowrap; }
+.tag { font-family: Head; font-weight: 500; letter-spacing: 5px; font-size: 17px; color: #5C5346; margin-bottom: 18px; }
+p { font-family: Body; font-style: italic; font-size: 25px; line-height: 1.35; margin-top: 20px; }
+.stamp { display: inline-block; margin-top: 22px; font-family: Head; font-weight: 600; letter-spacing: 3px; font-size: 15px;
+  color: #F4EFE6; background: #8B2626; padding: 6px 12px; align-self: flex-start; }
+.phone { position: absolute; right: 64px; top: 34px; width: 248px; height: 520px; border: 2px solid #1A1918;
+  box-shadow: 10px 10px 0 rgba(26,25,24,.18); transform: rotate(3deg); overflow: hidden; background: #F4EFE6; }
+.phone img { width: 100%; display: block; }
+</style></head>
+<body>
+  <div class="left">
+    <div class="rule"></div>
+    <h1>Simply Syndicated</h1>
+    <div class="tag">TRUTH · INK · INDEPENDENCE</div>
+    <div class="rule"></div>
+    <p>Your daily news as a vintage broadsheet,<br>set from trusted RSS feeds.</p>
+    <span class="stamp">LIVE RSS · NO SIGN-UP · NO ADS</span>
+  </div>
+  <div class="phone"><img src="screenshots/3-sections.png" alt=""></div>
+</body></html>
